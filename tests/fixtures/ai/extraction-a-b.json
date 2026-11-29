@@ -1,0 +1,50 @@
+{
+  "segments": [
+    {
+      "segmentId": "s1",
+      "topics": [{ "summary": "서비스 이름과 역할 나누기", "evidence": ["m3", "m4"] }],
+      "issues": [],
+      "decisions": [
+        { "content": "서비스 이름은 사이다로 한다", "evidence": ["m4"] },
+        { "content": "근거가 없는 가짜 결정", "evidence": ["m99"] }
+      ],
+      "undecided": [],
+      "tasks": [
+        { "title": "설문 문항 초안 작성", "assigneeName": "김하늘", "dueText": "일요일까지", "dueDate": "2026-11-29", "evidence": ["m5"] },
+        { "title": "서비스 흐름 파트", "assigneeName": "하늘", "dueText": "다음 주 수요일까지", "dueDate": "2026-12-02", "evidence": ["m7"] },
+        { "title": "유사 서비스 조사 정리", "assigneeName": "이도윤", "dueText": "토요일까지", "dueDate": "2026-11-28", "evidence": ["m8"] },
+        { "title": "대화에 없는 마감을 붙인 업무", "assigneeName": "이도윤", "dueText": "12월 10일", "dueDate": "2026-12-10", "evidence": ["m2"] },
+        { "title": "대화에 없는 담당자를 붙인 업무", "assigneeName": "홍길동", "dueText": null, "dueDate": null, "evidence": ["m1"] }
+      ],
+      "changes": [{ "taskRef": "t9", "field": "due", "newValue": "2026-12-01", "dueText": null, "reason": "없는 업무", "evidence": ["m1"] }]
+    },
+    {
+      "segmentId": "s2",
+      "topics": [],
+      "issues": [{ "summary": "참고문헌 담당자가 정해지지 않음", "evidence": ["m9"] }],
+      "decisions": [],
+      "undecided": [
+        { "content": "설문 배포 채널", "evidence": ["m12"] },
+        { "content": "발표자 수(1명 또는 2명)", "evidence": ["m14"] }
+      ],
+      "tasks": [
+        { "title": "중간 보고서 참고문헌 정리", "assigneeName": null, "dueText": "12월 5일", "dueDate": "2026-12-05", "evidence": ["m9"] },
+        { "title": "인터뷰 대상자 3명 섭외", "assigneeName": "민재", "dueText": "12/1까지", "dueDate": "2026-12-01", "evidence": ["m16"] },
+        { "title": "다른 묶음 메시지를 근거로 댄 업무", "assigneeName": null, "dueText": null, "dueDate": null, "evidence": ["m1"] }
+      ],
+      "changes": []
+    },
+    {
+      "segmentId": "s3",
+      "topics": [],
+      "issues": [],
+      "decisions": [{ "content": "설문은 에브리타임에 올린다", "evidence": ["m18", "m19"] }],
+      "undecided": [],
+      "tasks": [
+        { "title": "설문 결과 그래프 만들기", "assigneeName": "정민재", "dueText": "다음 주 목요일까지", "dueDate": "2026-12-03", "evidence": ["m17"] },
+        { "title": "프로토타입 시안", "assigneeName": "최유나", "dueText": "12월 2일까지", "dueDate": "2026-12-02", "evidence": ["m21"] }
+      ],
+      "changes": []
+    }
+  ]
+}

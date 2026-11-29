@@ -192,6 +192,88 @@ export const MOCK_SENT_LETTERS: SentLetter[] = [
   },
 ];
 
+export const MOCK_UPLOAD_RESULT: UploadResult = {
+  uploadId: "U-1128-01",
+  fileName: "(예시) KakaoTalk_7조_대화.txt",
+  totalLines: 312,
+  newMessages: 184,
+  duplicates: 117,
+  parseFailures: 3,
+  uploadedAt: "2026-11-28T14:20:00+09:00",
+  chatNames: [
+    { name: "하늘", memberId: "m1" },
+    { name: "서준", memberId: "m2" },
+    { name: "도윤", memberId: "m3" },
+    { name: "유나", memberId: "m4" },
+    { name: "민재", memberId: "m5" },
+    { name: "익명의 튜브", memberId: null },
+  ],
+  candidates: [
+    {
+      id: "X-01",
+      kind: "task",
+      summary: "설문 결과 시각화",
+      detail: [
+        { label: "담당자", value: "정민재" },
+        { label: "마감", value: "2026-12-04", computed: true },
+      ],
+      evidence: [
+        { uploadId: "U-1128-01", messageId: "M-0501", sentAt: "2026-11-28T13:02:00+09:00", sender: "민재", text: "설문 결과 그래프는 제가 다음 주 목요일까지 만들게요" },
+      ],
+    },
+    {
+      id: "X-02",
+      kind: "decision",
+      summary: "설문 배포 채널은 에브리타임으로 결정",
+      detail: [],
+      evidence: [
+        { uploadId: "U-1128-01", messageId: "M-0507", sentAt: "2026-11-28T13:15:00+09:00", sender: "서준", text: "그럼 설문은 에타에 올리는 걸로 할게요" },
+        { uploadId: "U-1128-01", messageId: "M-0508", sentAt: "2026-11-28T13:16:00+09:00", sender: "유나", text: "좋아요 에타로!" },
+      ],
+    },
+    {
+      id: "X-03",
+      kind: "change",
+      summary: "기존 업무 변경 제안: 프로토타입 화면 시안 마감",
+      detail: [
+        { label: "변경 전", value: "마감 정보 없음" },
+        { label: "변경 후", value: "2026-12-02" },
+      ],
+      evidence: [
+        { uploadId: "U-1128-01", messageId: "M-0512", sentAt: "2026-11-28T13:30:00+09:00", sender: "유나", text: "시안은 12월 2일까지 올릴게요" },
+      ],
+    },
+    {
+      id: "X-04",
+      kind: "task",
+      summary: "인터뷰 질문지 작성",
+      detail: [
+        { label: "담당자", value: null },
+        { label: "마감", value: null },
+      ],
+      evidence: [
+        { uploadId: "U-1128-01", messageId: "M-0519", sentAt: "2026-11-28T13:41:00+09:00", sender: "도윤", text: "인터뷰 질문지도 누가 만들어야 할 것 같아요" },
+      ],
+    },
+  ],
+};
+
+export const MOCK_CHAT_INTRO: ChatMessage[] = [
+  {
+    id: "C-01",
+    role: "saida",
+    text: "안녕하세요, 사이다예요. 팀플 상황을 물어보거나, 직접 하기 어려운 말을 털어놓아 보세요. (예시 데이터 모드라 미리 준비된 답만 드려요.)",
+  },
+];
+
+export const MOCK_CHAT_REPLY: ChatMessage = {
+  id: "C-reply",
+  role: "saida",
+  text: "(예시 답변) 이번 주 마감인 내 업무는 '설문조사 문항 초안 작성'(11/30)이에요. '발표 자료 3~5장'은 12/3 마감인데, 대화의 '다음 주 수요일'을 계산한 날짜라 확인이 필요해요.",
+  citations: ["TK-01", "TK-02", "M-0412", "M-0450"],
+};
+
+// /demo 편지 쓰기용: 미리 만든 예시 결과(실제 AI 결과 아님). 실제 편지 화면은 항상 실제 AI 결과만 보여 준다.
 // 9단계 샘플 문장 5개 + 보류 정책 시연용 1개. 순화 결과는 사람이 미리 쓴 예시다(실제 AI 결과 아님).
 export const MOCK_LETTER_SAMPLES: { label: string; text: string; result: SoftenResult }[] = [
   {
@@ -274,84 +356,3 @@ export const MOCK_LETTER_SAMPLES: { label: string; text: string; result: SoftenR
     },
   },
 ];
-
-export const MOCK_UPLOAD_RESULT: UploadResult = {
-  uploadId: "U-1128-01",
-  fileName: "(예시) KakaoTalk_7조_대화.txt",
-  totalLines: 312,
-  newMessages: 184,
-  duplicates: 117,
-  parseFailures: 3,
-  uploadedAt: "2026-11-28T14:20:00+09:00",
-  chatNames: [
-    { name: "하늘", memberId: "m1" },
-    { name: "서준", memberId: "m2" },
-    { name: "도윤", memberId: "m3" },
-    { name: "유나", memberId: "m4" },
-    { name: "민재", memberId: "m5" },
-    { name: "익명의 튜브", memberId: null },
-  ],
-  candidates: [
-    {
-      id: "X-01",
-      kind: "task",
-      summary: "설문 결과 시각화",
-      detail: [
-        { label: "담당자", value: "정민재" },
-        { label: "마감", value: "2026-12-04", computed: true },
-      ],
-      evidence: [
-        { uploadId: "U-1128-01", messageId: "M-0501", sentAt: "2026-11-28T13:02:00+09:00", sender: "민재", text: "설문 결과 그래프는 제가 다음 주 목요일까지 만들게요" },
-      ],
-    },
-    {
-      id: "X-02",
-      kind: "decision",
-      summary: "설문 배포 채널은 에브리타임으로 결정",
-      detail: [],
-      evidence: [
-        { uploadId: "U-1128-01", messageId: "M-0507", sentAt: "2026-11-28T13:15:00+09:00", sender: "서준", text: "그럼 설문은 에타에 올리는 걸로 할게요" },
-        { uploadId: "U-1128-01", messageId: "M-0508", sentAt: "2026-11-28T13:16:00+09:00", sender: "유나", text: "좋아요 에타로!" },
-      ],
-    },
-    {
-      id: "X-03",
-      kind: "change",
-      summary: "기존 업무 변경 제안: 프로토타입 화면 시안 마감",
-      detail: [
-        { label: "변경 전", value: "마감 정보 없음" },
-        { label: "변경 후", value: "2026-12-02" },
-      ],
-      evidence: [
-        { uploadId: "U-1128-01", messageId: "M-0512", sentAt: "2026-11-28T13:30:00+09:00", sender: "유나", text: "시안은 12월 2일까지 올릴게요" },
-      ],
-    },
-    {
-      id: "X-04",
-      kind: "task",
-      summary: "인터뷰 질문지 작성",
-      detail: [
-        { label: "담당자", value: null },
-        { label: "마감", value: null },
-      ],
-      evidence: [
-        { uploadId: "U-1128-01", messageId: "M-0519", sentAt: "2026-11-28T13:41:00+09:00", sender: "도윤", text: "인터뷰 질문지도 누가 만들어야 할 것 같아요" },
-      ],
-    },
-  ],
-};
-
-export const MOCK_CHAT_INTRO: ChatMessage[] = [
-  {
-    id: "C-01",
-    role: "saida",
-    text: "안녕하세요, 사이다예요. 팀플 상황을 물어보거나, 직접 하기 어려운 말을 털어놓아 보세요. (예시 데이터 모드라 미리 준비된 답만 드려요.)",
-  },
-];
-
-export const MOCK_CHAT_REPLY: ChatMessage = {
-  id: "C-reply",
-  role: "saida",
-  text: "(예시 답변) 이번 주 마감인 내 업무는 '설문조사 문항 초안 작성'(11/30)이에요. '발표 자료 3~5장'은 12/3 마감인데, 대화의 '다음 주 수요일'을 계산한 날짜라 확인이 필요해요.",
-  citations: ["TK-01", "TK-02", "M-0412", "M-0450"],
-};

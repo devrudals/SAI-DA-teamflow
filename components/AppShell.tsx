@@ -18,26 +18,42 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+// demo: 가상 데이터 화면(/demo 아래)이면 true. 주소로 판단하지 않고 레이아웃(app/demo, app/(real))이 정한다
+// (공유 레이아웃은 미리 렌더링돼 주소에 따라 글자를 바꾸면 서버·브라우저 결과가 달라졌음).
+// 예시 화면은 메뉴 링크도 /demo 아래로 간다.
+export function AppShell({ children, demo }: { children: React.ReactNode; demo: boolean }) {
   const pathname = usePathname();
+  const real = !demo;
+  const base = demo ? "/demo" : "";
 
   return (
     <div className="shell">
+      {!real && (
+        <div className="demo-banner" role="note">
+          <strong>예시 데이터</strong>
+          <span id="demo-note">실제 사람·대화가 아닌 가상 데이터로 보여 주는 화면이에요. 저장·발송 버튼은 눌러도 동작하지 않아요. <Link href="/" className="link">처음으로</Link></span>
+        </div>
+      )}
       <header className="topbar">
-        <Link href="/home" className="brand" aria-label="사이:다 내 화면으로">
+        <Link href={`${base}/home`} className="brand" aria-label="사이:다 내 화면으로">
           사이<span className="brand-colon">:</span>다
         </Link>
-        <div className="topbar-team">
-          <span className="topbar-team-name">{MOCK_TEAM.name}</span>
-          <span className="topbar-me">{ME.name} 님</span>
-        </div>
+        {real ? (
+          <div className="topbar-team"><span className="topbar-team-name">실제 데이터</span></div>
+        ) : (
+          <div className="topbar-team">
+            <span className="topbar-team-name">{MOCK_TEAM.name}</span>
+            <span className="topbar-me">{ME.name} 님</span>
+          </div>
+        )}
       </header>
 
       <nav className="nav" aria-label="주요 메뉴">
         {NAV.map((item) => {
-          const active = isActive(pathname, item.href);
+          const href = base + item.href;
+          const active = isActive(pathname, href);
           return (
-            <Link key={item.href} href={item.href} className={`nav-item ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
+            <Link key={item.href} href={href} className={`nav-item ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
               <svg viewBox="0 0 24 24" aria-hidden="true" className="nav-icon">
                 <path d={item.icon} />
               </svg>
@@ -51,7 +67,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
 
-      <StatePanel />
+      {!real && <StatePanel />}
     </div>
   );
 }

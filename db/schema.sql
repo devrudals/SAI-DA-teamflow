@@ -1,0 +1,268 @@
+-- 사이:다(SAI:DA) DB 스키마 (5단계)
+-- 원칙: 여러 번 실행해도 안전(IF NOT EXISTS), 기존 테이블·데이터를 지우는 문장(DROP·TRUNCATE·DELETE)은 쓰지 않는다.
+-- 각 문장은 세미콜론+줄바꿈으로 끝낸다(scripts/init-db.ts가 문장 단위로 나눠 한 트랜잭션으로 실행).
+-- ID는 UUID(gen_random_uuid, PostgreSQL 13+ 기본 제공).
+-- 읽음 기록(읽은 시각·읽음 여부) 컬럼은 어떤 테이블에도 만들지 않는다.
+
+-- 사용자 (카카오 로그인)
+CREATE TABLE IF NOT EXISTS users (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  kakao_id    bigint NOT NULL UNIQUE,
+  nickname    text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- 카카오 토큰: 액세스·리프레시 토큰은 TOKEN_ENCRYPTION_KEY로 암호화한 문자열만 저장
+CREATE TABLE IF NOT EXISTS kakao_tokens (
+  user_id             uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  access_token_enc    text NOT NULL,
+  refresh_token_enc   text NOT NULL,
+  access_expires_at   timestamptz NOT NULL,
+  refresh_expires_at  timestamptz,
+  scopes              text[] NOT NULL DEFAULT '{}',          -- 동의한 scope (talk_message 포함 여부로 메시지 동의 판단)
+  notify_enabled      boolean NOT NULL DEFAULT false,         -- 「나에게 보내기」 알림 켜짐. 동의 전에는 꺼짐
+  quiet_from_hour     smallint CHECK (quiet_from_hour BETWEEN 0 AND 23),  -- 알림 금지 시간(시작, 시)
+  quiet_to_hour       smallint CHECK (quiet_to_hour BETWEEN 0 AND 23),    -- 알림 금지 시간(끝, 시)
+  updated_at          timestamptz NOT NULL DEFAULT now(),
+  CHECK ((quiet_from_hour IS NULL) = (quiet_to_hour IS NULL))
+);
+
+-- 팀
+CREATE TABLE IF NOT EXISTS teams (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name         text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 40),
+  start_date   date,
+  end_date     date,
+  invite_code  text UNIQUE,                                   -- 초대 링크용(없으면 초대 꺼짐)
+  created_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CHECK (start_date IS NULL OR end_date IS NULL OR start_date <= end_date)
+);
+
+-- 팀 구성원: 팀장은 여러 명 가능(role='leader'). 대화 분석 동의 시각이 null이면 미동의
+CREATE TABLE IF NOT EXISTS team_members (
+  team_id       uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id       uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role          text NOT NULL DEFAULT 'member' CHECK (role IN ('leader', 'member')),
+  consented_at  timestamptz,
+  aliases       text[] NOT NULL DEFAULT '{}',                 -- 대화 속 이름 별칭(사람이 연결한 것만)
+  joined_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS team_members_user_idx ON team_members (user_id);
+
+-- 업로드: 원본 파일은 저장하지 않고 집계만
+CREATE TABLE IF NOT EXISTS uploads (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id         uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  uploaded_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  format          text NOT NULL,                              -- 7단계 파서가 판별한 형식
+  total_lines     integer NOT NULL DEFAULT 0 CHECK (total_lines >= 0),
+  new_messages    integer NOT NULL DEFAULT 0 CHECK (new_messages >= 0),
+  duplicates      integer NOT NULL DEFAULT 0 CHECK (duplicates >= 0),
+  parse_failures  integer NOT NULL DEFAULT 0 CHECK (parse_failures >= 0),
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS uploads_team_idx ON uploads (team_id, created_at DESC);
+
+-- 대화 메시지: 팀별 dedupe_key로 중복 제거
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id         uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  upload_id       uuid REFERENCES uploads(id) ON DELETE SET NULL,  -- 이 메시지를 처음 가져온 업로드
+  sent_at         timestamptz NOT NULL,
+  sender_name     text NOT NULL,                              -- 대화 속 이름 그대로
+  member_user_id  uuid REFERENCES users(id) ON DELETE SET NULL,   -- 사람이 연결한 팀원(미연결이면 null)
+  content         text NOT NULL,
+  is_system       boolean NOT NULL DEFAULT false,
+  dedupe_key      text NOT NULL,
+  UNIQUE (team_id, dedupe_key)
+);
+CREATE INDEX IF NOT EXISTS chat_messages_team_time_idx ON chat_messages (team_id, sent_at);
+
+-- AI 추출 후보: 근거 메시지가 하나 이상 있어야 함. 사람이 승인·거절
+CREATE TABLE IF NOT EXISTS extractions (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id               uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  upload_id             uuid REFERENCES uploads(id) ON DELETE SET NULL,
+  kind                  text NOT NULL CHECK (kind IN ('topic', 'issue', 'decision', 'undecided', 'task', 'change')),
+  content               jsonb NOT NULL,
+  evidence_message_ids  uuid[] NOT NULL CHECK (cardinality(evidence_message_ids) >= 1),
+  status                text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  decided_by            uuid REFERENCES users(id) ON DELETE SET NULL,
+  decided_at            timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  CHECK (status = 'pending' OR decided_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS extractions_team_status_idx ON extractions (team_id, status);
+
+-- 업무(승인된 것만). 담당자·마감이 null이면 "확인 필요"/"정보 없음"
+CREATE TABLE IF NOT EXISTS tasks (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id               uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  title                 text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 100),
+  assignee_user_id      uuid REFERENCES users(id) ON DELETE SET NULL,
+  due                   date,
+  due_computed          boolean NOT NULL DEFAULT false,       -- "다음 주까지" 같은 상대 날짜를 계산한 값
+  status                text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'in_progress', 'done', 'needs_check')),
+  evidence_message_ids  uuid[] NOT NULL DEFAULT '{}',
+  source_extraction_id  uuid REFERENCES extractions(id) ON DELETE SET NULL,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  updated_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tasks_team_idx ON tasks (team_id, due);
+CREATE INDEX IF NOT EXISTS tasks_assignee_idx ON tasks (assignee_user_id);
+
+-- 결정·미결정 사항
+CREATE TABLE IF NOT EXISTS decisions (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id               uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  content               text NOT NULL,
+  kind                  text NOT NULL CHECK (kind IN ('decided', 'undecided')),
+  evidence_message_ids  uuid[] NOT NULL DEFAULT '{}',
+  source_extraction_id  uuid REFERENCES extractions(id) ON DELETE SET NULL,
+  created_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS decisions_team_idx ON decisions (team_id, created_at DESC);
+
+-- 기존 업무 변경 제안
+CREATE TABLE IF NOT EXISTS proposals (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id               uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  task_id               uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  before                jsonb NOT NULL,
+  after                 jsonb NOT NULL,
+  reason                text,
+  evidence_message_ids  uuid[] NOT NULL DEFAULT '{}',
+  status                text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  decided_by            uuid REFERENCES users(id) ON DELETE SET NULL,
+  decided_at            timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now(),
+  CHECK (status = 'pending' OR decided_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS proposals_team_status_idx ON proposals (team_id, status);
+
+-- 마음의 편지: 원문은 암호화해 저장(보낸 사람만 볼 수 있음). 받는 사람이 null이면 팀 전체.
+-- 읽음 여부 컬럼은 만들지 않는다. 보낸 사람이 탈퇴하면 원문이 남지 않도록 편지도 함께 지운다.
+CREATE TABLE IF NOT EXISTS letters (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id            uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  sender_user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_user_id  uuid REFERENCES users(id) ON DELETE CASCADE,
+  original_enc       text NOT NULL,
+  softened           text,
+  changes            jsonb NOT NULL DEFAULT '[]',
+  anonymous          boolean NOT NULL DEFAULT true,
+  status             text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'sent', 'held')),
+  risk_flag          boolean NOT NULL DEFAULT false,
+  risk_reason        text,
+  sent_at            timestamptz,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  CHECK (status <> 'sent' OR (softened IS NOT NULL AND sent_at IS NOT NULL)),
+  CHECK (recipient_user_id IS NULL OR recipient_user_id <> sender_user_id)
+);
+CREATE INDEX IF NOT EXISTS letters_recipient_idx ON letters (recipient_user_id, sent_at DESC);
+CREATE INDEX IF NOT EXISTS letters_sender_idx ON letters (sender_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS letters_team_idx ON letters (team_id, sent_at DESC);
+
+-- 팀 전체 공지·마감 리마인드·전체 의견 요청(팀 구성원 모두 봄)
+CREATE TABLE IF NOT EXISTS notices (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id          uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  kind             text NOT NULL CHECK (kind IN ('notice', 'deadline', 'opinion_request')),
+  title            text NOT NULL,
+  body             text NOT NULL DEFAULT '',
+  created_by       uuid REFERENCES users(id) ON DELETE SET NULL,   -- null이면 사이다(자동)
+  related_task_id  uuid REFERENCES tasks(id) ON DELETE SET NULL,
+  created_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notices_team_idx ON notices (team_id, created_at DESC);
+
+-- 개인 참여 요청·리마인드: 받는 팀원 1명만 조회(앱 쿼리는 항상 recipient_user_id = 로그인 사용자로 거른다)
+CREATE TABLE IF NOT EXISTS nudges (
+  id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id            uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  recipient_user_id  uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind               text NOT NULL CHECK (kind IN ('opinion_request', 'deadline_reminder', 'self_reminder')),
+  topic              text NOT NULL,
+  body               text NOT NULL DEFAULT '',
+  link_path          text CHECK (link_path IS NULL OR link_path LIKE '/%'),
+  related_task_id    uuid REFERENCES tasks(id) ON DELETE SET NULL,
+  scheduled_for      timestamptz,                             -- 나에게 예약한 리마인드
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS nudges_recipient_idx ON nudges (recipient_user_id, created_at DESC);
+
+-- 알림 발송 기록: 중복 발송·하루 상한 확인용
+CREATE TABLE IF NOT EXISTS notification_log (
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  channel     text NOT NULL CHECK (channel IN ('kakao_memo', 'web')),
+  kind        text NOT NULL,
+  target_id   uuid,
+  sent_at     timestamptz NOT NULL DEFAULT now(),
+  result      text NOT NULL CHECK (result IN ('sent', 'skipped', 'failed')),
+  error_code  text
+);
+CREATE INDEX IF NOT EXISTS notification_log_user_time_idx ON notification_log (user_id, sent_at DESC);
+-- 같은 대상·같은 종류 알림은 한 번만 '보냄'으로 남는다
+CREATE UNIQUE INDEX IF NOT EXISTS notification_log_once_idx ON notification_log (user_id, channel, kind, target_id) WHERE result = 'sent' AND target_id IS NOT NULL;
+
+-- 에이전트 실행 기록(질문 원문이 아닌 요약만)
+CREATE TABLE IF NOT EXISTS agent_traces (
+  id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id           uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  team_id           uuid REFERENCES teams(id) ON DELETE CASCADE,
+  question_summary  text NOT NULL,
+  tools_used        text[] NOT NULL DEFAULT '{}',
+  duration_ms       integer CHECK (duration_ms >= 0),
+  error             text,
+  created_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS agent_traces_user_idx ON agent_traces (user_id, created_at DESC);
+
+-- 8단계: 분석한 메시지 표시(새 메시지만 분석하기 위함). 기존 데이터는 그대로 두고 컬럼만 더한다.
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS analyzed_at timestamptz;
+CREATE INDEX IF NOT EXISTS chat_messages_unanalyzed_idx ON chat_messages (team_id, sent_at) WHERE analyzed_at IS NULL;
+
+-- 9단계: 순화 결과 보조 정보(유지한 요청, 서버가 점검한 경고). 읽음 여부 컬럼은 여전히 만들지 않는다.
+ALTER TABLE letters ADD COLUMN IF NOT EXISTS kept_requests jsonb NOT NULL DEFAULT '[]';
+ALTER TABLE letters ADD COLUMN IF NOT EXISTS check_warnings jsonb NOT NULL DEFAULT '[]';
+
+-- 10단계: 리마인드·참여 요청
+-- 참여 요청 받기(설정에서 끌 수 있음)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS participation_requests_enabled boolean NOT NULL DEFAULT true;
+-- 알림 금지 시간 사용 여부. quiet_from_hour/quiet_to_hour가 비어 있으면 기본값 23시~9시를 쓴다
+ALTER TABLE kakao_tokens ADD COLUMN IF NOT EXISTS quiet_hours_enabled boolean NOT NULL DEFAULT true;
+-- 같은 공지·요청이 두 번 만들어지지 않게 하는 키(Cron이 겹쳐 실행되거나 다시 실행돼도 안전)
+ALTER TABLE notices ADD COLUMN IF NOT EXISTS notice_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS notices_team_key_idx ON notices (team_id, notice_key) WHERE notice_key IS NOT NULL;
+ALTER TABLE nudges ADD COLUMN IF NOT EXISTS nudge_key text;
+-- 참여 요청은 사람당 하루 1회: nudge_key = 'opinion_request:<날짜>'
+CREATE UNIQUE INDEX IF NOT EXISTS nudges_recipient_key_idx ON nudges (recipient_user_id, nudge_key) WHERE nudge_key IS NOT NULL;
+
+-- 12단계(선택): 기록 의미 검색. 대화 묶음 1개 = 검색 문서 1개. 차원 4096 = nvidia/nemotron-3.5-embed-8b:free(첫 호출로 확인).
+-- pgvector 색인(HNSW 등)은 2000차원까지라 색인 없이 정확 검색(Exact Search)만 쓴다(소규모). 모델을 바꾸면 차원도 바뀌니 새 컬럼이 필요하다.
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE IF NOT EXISTS segment_docs (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id          uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  message_ids      uuid[] NOT NULL CHECK (cardinality(message_ids) >= 1),
+  first_at         timestamptz NOT NULL,
+  last_at          timestamptz NOT NULL,
+  summary          text NOT NULL,
+  embedding_text   text NOT NULL,
+  embedding        vector(4096),
+  embedding_model  text,
+  embedding_hash   text NOT NULL,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (team_id, embedding_hash)
+);
+CREATE INDEX IF NOT EXISTS segment_docs_team_idx ON segment_docs (team_id);
+
+-- 13+ 개선(데이터 삭제): 탈퇴한 사람이 보낸 편지 중 이미 전달된 것은 받은 사람 편지함에 순화본만 남긴다.
+-- 탈퇴 때 앱이 그 편지의 sender_user_id와 original_enc를 먼저 비우고 계정을 지운다(그래서 두 열이 비어 있을 수 있음).
+-- 아직 보내지 않은 편지(초안·보류)는 계정과 함께 지워진다(ON DELETE CASCADE 그대로).
+ALTER TABLE letters ALTER COLUMN sender_user_id DROP NOT NULL;
+ALTER TABLE letters ALTER COLUMN original_enc DROP NOT NULL;

@@ -1,27 +1,51 @@
 import "server-only";
-import type { NextRequest } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 import { ApiError } from "@/lib/api/response";
+import { getAppBaseUrl, getSessionSecret } from "@/lib/env";
 import { IdSchema } from "@/schemas/api";
+import { createSessionToken, verifySessionToken } from "./session-token";
 
-// 로그인 사용자 확인. 6단계에서 카카오 로그인 세션(httpOnly 쿠키) 검증으로 바꾼다.
-//
-// [개발용 임시 장치] 아직 로그인이 없어서, `next dev`(NODE_ENV=development)에서만
-// `x-saida-dev-user` 헤더로 사용자를 흉내 낼 수 있다. 프로덕션 빌드(next start, Vercel)에서는 무시된다.
-// 6단계에서 세션이 생기면 이 장치를 지운다.
-export const DEV_USER_HEADER = "x-saida-dev-user";
+// 로그인 세션: 카카오 로그인 성공 후 서명한 httpOnly 쿠키. (3단계의 개발용 x-saida-dev-user 헤더는 6단계에서 지움)
+export const SESSION_COOKIE = "saida_session";
+export const SESSION_TTL_SEC = 7 * 24 * 60 * 60; // 7일
 
-export type SessionUser = { id: string; source: "dev-stub" };
+export type SessionUser = { id: string };
+
+const isHttps = () => getAppBaseUrl().startsWith("https://");
 
 export async function getSessionUser(req: NextRequest): Promise<SessionUser | null> {
-  if (process.env.NODE_ENV === "development") {
-    const id = IdSchema.safeParse(req.headers.get(DEV_USER_HEADER));
-    if (id.success) return { id: id.data, source: "dev-stub" };
+  const payload = verifySessionToken(req.cookies.get(SESSION_COOKIE)?.value, getSessionSecret());
+  if (!payload || !IdSchema.safeParse(payload.uid).success) return null;
+  return { id: payload.uid };
+}
+
+// 상태를 바꾸는 요청(POST·PATCH 등)은 우리 앱 화면에서 온 것만 받는다(다른 사이트에서 보낸 요청 차단).
+function assertSameOrigin(req: NextRequest) {
+  if (req.method === "GET" || req.method === "HEAD") return;
+  const origin = req.headers.get("origin");
+  if (origin && origin !== new URL(getAppBaseUrl()).origin) {
+    throw new ApiError(403, "이 요청은 사이:다 화면에서만 보낼 수 있어요.");
   }
-  return null;
 }
 
 export async function requireUser(req: NextRequest): Promise<SessionUser> {
+  assertSameOrigin(req);
   const user = await getSessionUser(req);
   if (!user) throw new ApiError(401, "로그인이 필요해요.");
   return user;
+}
+
+export function setSessionCookie(res: NextResponse, userId: string) {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
+  res.cookies.set(SESSION_COOKIE, createSessionToken({ uid: userId, exp }, getSessionSecret()), {
+    httpOnly: true,
+    secure: isHttps(),
+    sameSite: "lax",
+    path: "/",
+    maxAge: SESSION_TTL_SEC,
+  });
+}
+
+export function clearSessionCookie(res: NextResponse) {
+  res.cookies.set(SESSION_COOKIE, "", { httpOnly: true, secure: isHttps(), sameSite: "lax", path: "/", maxAge: 0 });
 }

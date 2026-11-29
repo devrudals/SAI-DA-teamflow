@@ -24,7 +24,7 @@ export default function LoginPage() {
 
         <KakaoLoginButton />
 
-        <Link href="/home" className="btn btn-ghost btn-block">
+        <Link href="/demo" className="btn btn-ghost btn-block">
           예시 데이터로 둘러보기
         </Link>
 

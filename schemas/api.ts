@@ -1,9 +1,7 @@
-// API 입력 검증 스키마 (3단계). ID 형식은 5단계에서 DB 키가 정해지면 좁힌다.
+// API 입력 검증 스키마. ID는 DB 키와 같은 UUID(6단계에서 좁힘).
 import { z } from "zod";
 
-export const IdSchema = z
-  .string({ error: "ID가 필요해요." })
-  .regex(/^[A-Za-z0-9_-]{1,64}$/, "ID 형식이 올바르지 않아요.");
+export const IdSchema = z.uuid({ error: "ID 형식이 올바르지 않아요." });
 
 const DateSchema = z.iso.date({ error: "날짜는 YYYY-MM-DD 형식이어야 해요." });
 const Hour = z.number().int().min(0).max(23);
@@ -11,6 +9,12 @@ const Hour = z.number().int().min(0).max(23);
 export const IdParams = z.object({ id: IdSchema });
 
 // 인증
+// 추가 동의 요청은 정해진 동의항목만(지금은 카카오톡 메시지 전송)
+export const KakaoLoginQuery = z.object({
+  scope: z.enum(["talk_message"]).optional(),
+  next: z.string().max(200).regex(/^\/(?!\/)[A-Za-z0-9/_?=&.-]*$/, "돌아갈 경로가 올바르지 않아요.").optional(),
+});
+
 export const KakaoCallbackQuery = z.object({
   code: z.string().min(1, "인가 코드(code)가 없어요.").max(512).optional(),
   state: z.string().min(1).max(256).optional(),
@@ -31,12 +35,20 @@ export const JoinTeamBody = z.object({
   inviteCode: z.string().regex(/^[A-Za-z0-9_-]{6,64}$/, "초대 코드 형식이 올바르지 않아요."),
 });
 
+export const InviteBody = z.object({ rotate: z.boolean().optional() }).optional();
+
+export const MemberRoleBody = z.object({ userId: IdSchema, role: z.literal("leader", { error: "지금은 팀장 지정만 할 수 있어요." }) });
+
+export const DeleteTeamBody = z.object({ confirmName: z.string().max(40) });
+
+export const DeleteMeBody = z.object({ confirm: z.literal(true, { error: "삭제 내용을 확인했다는 표시가 필요해요." }) });
+
 export const ConsentBody = z.object({
   consent: z.boolean({ error: "consent는 true 또는 false여야 해요." }),
 });
 
 // 업로드·분석
-export const UPLOAD_EXTENSIONS = [".txt", ".md"] as const;
+export const UPLOAD_EXTENSIONS = [".txt", ".md", ".csv"] as const; // csv: 카카오톡 Mac 내보내기(사용자 결정으로 추가)
 
 export const MappingBody = z.object({
   mappings: z
@@ -96,17 +108,28 @@ export const LetterDraftBody = z.object({
 export const LetterSendBody = z.object({
   confirm: z.literal(true, { error: "보내기 전에 순화본을 확인했다는 승인(confirm: true)이 필요해요." }),
   softened: z.string().trim().min(1).max(1000).optional(), // 보낸 사람이 직접 고친 순화본
+  riskAcknowledged: z.boolean().optional(), // 심각한 내용 안내를 보고 "그래도 다듬기"를 고른 경우
 });
+
+export const LetterEditBody = z.object({ softened: z.string().trim().min(1, "순화본이 비어 있어요.").max(1000, "1,000자까지 쓸 수 있어요.") });
 
 export const LettersQuery = z.object({ teamId: IdSchema.optional() });
 
 // 알림
+// quietHours: {from,to} = 직접 정함, null = 알림 금지 시간 끄기, "default" = 기본값(23시~9시)으로 되돌리기
 export const NotifySettingsBody = z
   .object({
     kakaoEnabled: z.boolean().optional(),
-    quietHours: z.object({ from: Hour, to: Hour }).nullable().optional(),
+    quietHours: z.union([z.object({ from: Hour, to: Hour }), z.literal("default")]).nullable().optional(),
+    participationRequests: z.boolean().optional(),
   })
-  .refine((b) => b.kakaoEnabled !== undefined || b.quietHours !== undefined, { message: "바꿀 설정이 하나 이상 있어야 해요." });
+  .refine((b) => b.kakaoEnabled !== undefined || b.quietHours !== undefined || b.participationRequests !== undefined, { message: "바꿀 설정이 하나 이상 있어야 해요." });
+
+export const NoticeBody = z.object({
+  kind: z.enum(["notice", "opinion_request"], { error: "kind는 notice 또는 opinion_request여야 해요." }),
+  title: z.string().trim().min(1, "제목을 입력해 주세요.").max(80),
+  body: z.string().trim().max(500).default(""),
+});
 
 // 에이전트
 export const AgentChatBody = z.object({

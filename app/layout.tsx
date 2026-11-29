@@ -29,10 +29,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="ko" className={pretendard.variable}>
       <body>
         <a href="#main" className="skip-link">본문으로 건너뛰기</a>
-        <div className="demo-banner" role="note">
-          <strong>예시 데이터</strong>
-          <span>실제 사람·대화가 아닌 가상 데이터로 보여 주는 화면이에요. 아직 서버와 연결되지 않았어요.</span>
-        </div>
         <DemoStateProvider>{children}</DemoStateProvider>
       </body>
     </html>

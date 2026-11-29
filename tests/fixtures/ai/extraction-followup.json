@@ -1,0 +1,18 @@
+{
+  "segments": [
+    {
+      "segmentId": "s1",
+      "topics": [],
+      "issues": [],
+      "decisions": [],
+      "undecided": [],
+      "tasks": [
+        { "title": "설문 문항 초안 작성", "assigneeName": "김하늘", "dueText": "화요일까지", "dueDate": "2026-12-01", "evidence": ["m1"] },
+        { "title": "프로토타입 시안", "assigneeName": "최유나", "dueText": null, "dueDate": null, "evidence": ["m1"] }
+      ],
+      "changes": [
+        { "taskRef": "t2", "field": "assignee", "newValue": "김하늘", "dueText": null, "reason": "담당자가 바뀜", "evidence": ["m2"] }
+      ]
+    }
+  ]
+}
