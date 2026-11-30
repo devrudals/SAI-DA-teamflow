@@ -14,6 +14,7 @@ const base = {
   SESSION_SECRET: Buffer.alloc(32, 1).toString("base64url"),
   TOKEN_ENCRYPTION_KEY: b64(32),
   CRON_SECRET: "fake_cron_secret_0000",
+  DEDUPE_HMAC_KEY: "fake_dedupe_key_000000000000000000000000000000",
   APP_BASE_URL: "http://localhost:3000",
 };
 const cases: [string, Record<string, string | undefined>, string[]][] = [
@@ -30,6 +31,7 @@ const cases: [string, Record<string, string | undefined>, string[]][] = [
   ["배포 주소 http", { ...base, APP_BASE_URL: "http://saida.example.com", KAKAO_REDIRECT_URI: "http://saida.example.com/api/auth/kakao/callback" }, ["APP_BASE_URL"]],
   ["DB sslmode 없음", { ...base, DATABASE_URL: "postgresql://user:pw@ep-fake.neon.tech/neondb" }, ["DATABASE_URL"]],
   ["CRON 비밀값 없음", { ...base, CRON_SECRET: undefined }, ["CRON_SECRET"]],
+  ["중복 키 비밀값 짧음", { ...base, DEDUPE_HMAC_KEY: "short" }, ["DEDUPE_HMAC_KEY"]],
 ];
 let pass = 0;
 for (const [name, env, expected] of cases) {

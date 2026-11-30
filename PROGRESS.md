@@ -677,3 +677,39 @@ lib/kakao, lib/parser, lib/crypto, agents, tools, schemas, db, scripts, tests/fi
 - 테스트: 새 `npm run test:saida` 15/15(상태 전환 10, 기분 5), test:board 7/7, lint·typecheck 통과. 브리핑 API: 첫 방문 → 기록 → 다시 읽기 확인(localhost에서), 다른 팀 403, 로그인 없음 401
 - 상태별 연속 스크린샷(`/var/folders/7v/n45pwyr5623czs4jv1s_3p8w0000gn/T/claude-chrome-screenshots-fwxH9I/`): 대기 `-53`, 깜빡임 `-54`, 어지러움 `-55`, 분석 중 기포 `-56`·`-57`, 완료 `-58`, 말하기 `-59`, 주의 `-60`, 빈 상태 `-61`, 움직임 줄이기(PNG) `-62`, 사이다 화면 첫 만남 `-64`(노트북)·`-65`(휴대폰), 편지함 작은 사이다 `-66`, 대화 시트 `-67`
 
+### 체크포인트 4: P3 시작 전 보고(멈추지 않고 기록만)
+
+**데이터 구조(모두 더하기만, 지우는 것은 nudges 종류 제약 교체 1건)**
+- `uploads` + `file_hash`(정규화한 파일 전체의 HMAC, 같은 파일 다시 건네면 새 업로드를 만들지 않음), `stage`(saved·grouping·organizing·done·partial·failed), `masked_count`, `reverted_at`, `reverted_by`
+- 새 `upload_batches`: 업로드별 묶음(순번, 상태 pending·running·ok·failed, 메시지 id, 시도 횟수, 실패 이유). 검증을 통과한 묶음만 반영, 실패 묶음만 [다시 시도]
+- `chat_messages`: 본문은 민감 정보를 가린 글, `dedupe_key` = 원문의 HMAC-SHA256(`DEDUPE_HMAC_KEY`), `masked_count`
+- 새 `topics`(주제 한 줄: 제목, 만든 쪽 ai·human, upload_id, 고친 사람·시각, 합친 곳 merged_into, 되돌림 reverted_at), 새 `topic_notes`(논의 ●: 주제 id(없으면 '주제 없이'), 내용, 근거)
+- `tasks` + `topic_id`, `upload_id`, `origin`, `assigned_by`, `assigned_via`(chat·answer·self), `edited_by`·`edited_at`, `done_evidence_message_ids`, `reverted_at`
+- `decisions` + `topic_id`, `upload_id`, `origin`, `edited_by`·`edited_at`, `supersedes_id`(바뀐 결정), `reverted_at`
+- 새 `clarifications`(확인 필요: 업무, 항목 assignee·due·done, 이유 missing·conflict·unknown_name·vague_done, 대화에서 물을지(업로드당 5개), 상태 open·answered·dismissed, 답·답한 사람·시각)
+- 새 `change_log`(무엇·id·동작 create·update·revert·revert_upload·answer·merge·move, 바꾸기 전·후, 한 사람(비면 AI), upload_id, 시각)
+- `nudges` 종류 제약 교체(한 트랜잭션): + `assignment`(다른 사람이 내 담당·마감을 정함), `decision_changed`(P4), `status_check`(다른 사람 업무 상태 확인 요청)
+  ```sql
+  ALTER TABLE nudges DROP CONSTRAINT IF EXISTS nudges_kind_check;
+  ALTER TABLE nudges ADD CONSTRAINT nudges_kind_check CHECK (kind IN ('opinion_request','deadline_reminder','self_reminder','assignment','decision_changed','status_check'));
+  ```
+- '정한 사람': 대화로 정해졌으면 그 메시지를 보낸 팀원(assigned_via chat), 확인 필요 질문에 답해 정했으면 답한 사람(answer). 정한 사람 ≠ 담당자면 담당자에게 `assignment` 개인 요청
+- 파일 중복 vs 메시지 중복: 파일 HMAC이 같으면 "이미 건넨 파일이에요"(새 업로드 없음). 메시지는 (분 단위 시각, 보낸 사람, 원문, 같은 키 안 순번)의 HMAC이라 같은 분에 같은 말을 여러 번 보내도 따로 남고, 겹치는 파일이 연속 구간 중간부터 시작해도 순번이 맞물려 잘못 지우지 않음. 문서(회의록)는 (문단 원문, 같은 문단 순번)의 HMAC
+
+**되돌리기 충돌 규칙**
+1. 항목 되돌리기 = 그 항목의 마지막 변경 하나 취소(만든 것이면 숨김, 바꾼 것이면 직전 값). 되돌리기도 change_log에 남아 다시 되돌릴 수 있음. 담당자가 바뀌는 되돌리기는 본인이나 팀장만
+2. 파일 되돌리기 = 그 업로드가 만든·바꾼 것 중 그 뒤에 아무도(사람·다른 업로드) 건드리지 않은 것만, 한 트랜잭션으로. 건드린 것은 건너뛰고 "N개는 그 뒤에 고쳐져서 그대로 뒀어요". 그 업로드의 열린 확인 필요는 닫힘. 이미 보낸 개인 요청·카톡 알림은 취소되지 않음(결과에 적음)
+3. 'AI 정리'는 사람이 고칠 때까지 유지
+4. 되돌린 파일의 메시지는 다시 분석하지 않음(같은 결과가 또 나오므로). 같은 파일을 다시 건네면 "이미 건넨 파일이고 되돌렸어요"
+5. 기존 승인 항목(upload_id 없음)은 파일 되돌리기 대상이 아니고 항목별로만
+
+**기존 DB 데이터 이전안**(사용자 계정 팀 1개: 메시지 113, 업로드 1, 추출 후보 14, 업무·결정 0, 검색 문서 30)
+- 백업: 관련 표(team_members·uploads·chat_messages·extractions·tasks·decisions·nudges·segment_docs)를 `data/private/backup/<시각>/표.json`으로(git 제외), 행 수 기록. 실패하면 이전하지 않음
+- 메시지: 저장된 원문으로 HMAC 키를 다시 계산(분 단위 시각·보낸 사람·원문·순번, 순번은 같은 키 안에서 보낸 시각 순) → 본문을 가린 글로 바꿈 → `masked_count`. 검색 문서 30개는 요약·검색용 글을 같은 규칙으로 가림(벡터는 다시 만들지 않음 — AI 호출이 필요해서)
+- 추출 후보 14개(AI 다시 부르지 않음): 근거가 있는 것만 새 규칙으로 — 결정→결정, 쟁점·미결정→쟁점, 주제→'주제 없이' 논의 메모, 업무→업무(담당·마감 없으면 확인 필요, '해결됨'은 근거 메시지를 보낸 사람이 담당자일 때만). 모두 'AI 정리'·upload_id 표시, change_log에 생성 기록, 후보는 '승인됨(자동)'으로
+- 이전 전후 개수 비교(메시지 수·키 수·고유성·후보 수 = 변환 수 + 버린 수)
+
+**DEDUPE_HMAC_KEY 만들기**: `npm run gen:secrets`(없는 비밀값만 무작위 생성, 값은 화면에 안 나옴). 이번에는 사용자 허락으로 Claude가 직접 .env.local에 넣음
+
+**휴대폰·윈도우 카톡 TXT 표본 요청**: 마지막 보고에 목록(파서는 '대기')
+

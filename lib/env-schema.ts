@@ -134,6 +134,13 @@ export const ENV_VARS: EnvVar[] = [
     format: (v) => (v.length >= 16 && /^[A-Za-z0-9_-]+$/.test(v) ? null : "16자 이상, 영문·숫자·-·_만 쓸 수 있어요"),
   },
   {
+    name: "DEDUPE_HMAC_KEY",
+    group: "보안",
+    desc: "대화 메시지 중복 키(원문의 HMAC-SHA256)용 무작위 값(32바이트 이상). 한 번 정하면 바꾸지 말 것",
+    required: always,
+    format: (v) => ((base64Bytes(v) ?? 0) >= 32 ? null : "32바이트 이상 무작위 값(base64url 43자 이상)이어야 해요"),
+  },
+  {
     name: "APP_BASE_URL",
     group: "앱",
     desc: "앱 주소(개발: http://localhost:3000, 배포: Vercel 주소)",

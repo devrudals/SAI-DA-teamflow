@@ -45,6 +45,7 @@ export const getDatabaseUrl = () => readValid("DATABASE_URL");
 export const getAppBaseUrl = () => readValid("APP_BASE_URL");
 export const getSessionSecret = () => readValid("SESSION_SECRET");
 export const getCronSecret = () => readOptional("CRON_SECRET");
+export const getDedupeKey = () => readValid("DEDUPE_HMAC_KEY");
 
 // AES-256-GCM 키(32바이트)
 export function getTokenEncryptionKey(): Buffer {

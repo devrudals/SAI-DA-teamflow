@@ -1,4 +1,4 @@
-// SESSION_SECRET, TOKEN_ENCRYPTION_KEY, CRON_SECRET 중 .env.local에 없는 것만 무작위로 만들어 끝에 추가한다.
+// SESSION_SECRET, TOKEN_ENCRYPTION_KEY, CRON_SECRET, DEDUPE_HMAC_KEY 중 .env.local에 없는 것만 무작위로 만들어 끝에 추가한다.
 // 이미 있는 값은 절대 덮어쓰지 않는다. 화면에는 추가한 변수 이름만 출력한다(값은 출력하지 않음).
 // 사용법: npm run gen:secrets
 import { randomBytes } from "node:crypto";
@@ -10,6 +10,7 @@ const SECRETS = [
   ["SESSION_SECRET", () => randomBytes(32).toString("base64url")], // 43자
   ["TOKEN_ENCRYPTION_KEY", () => randomBytes(32).toString("base64")], // 44자, AES-256-GCM 키
   ["CRON_SECRET", () => randomBytes(32).toString("base64url")], // 43자
+  ["DEDUPE_HMAC_KEY", () => randomBytes(32).toString("base64url")], // 43자, 메시지 중복 키(바꾸지 말 것)
 ];
 
 if (!existsSync(FILE)) writeFileSync(FILE, "", { mode: 0o600 });
