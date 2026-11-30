@@ -3,17 +3,18 @@
 // 사이다 화면(로그인 뒤 첫 화면). 넓은 화면: 왼쪽 사이다와 대화 + 오른쪽 팀 현황. 휴대폰: 대화 + 요약 카드("팀 현황 보기").
 // 예전 '내 화면'의 내 업무·요청은 사이다가 대화로 알려 준다(숫자는 데이터에서만, AI 없음).
 // 정식 화면과 /demo가 같은 부품을 쓴다(데이터 통로만 다름, lib/client/source.tsx).
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowUp, Bell, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
 import { LiveSaida } from "@/components/saida/LiveSaida";
-import { api } from "@/lib/client/teams";
+import { api, json } from "@/lib/client/teams";
 import { armSound, play, setSoundOn, soundOn } from "@/lib/client/sound";
 import { moodFor } from "@/lib/saida/mood";
 import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
-import { UploadFlow } from "@/components/UploadFlow";
+import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
+import type { Board, Clarification } from "@/lib/model/board";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
 import { useBoard, useMine, useSource, useToday } from "@/lib/client/source";
 import { boardIsEmpty, weekTodo } from "@/lib/model/board";
@@ -29,6 +30,7 @@ export function SaidaScreen() {
 }
 
 function SaidaScreenInner() {
+  const [fresh, setFresh] = useState<string | null>(null); // 방금 정리한 업로드(오른쪽 현황에서 바뀐 칸 강조)
   const mine = useMine();
   const today = useToday();
   const { board, failed, reload } = useBoard(mine.state === "ready" && mine.teamId ? mine.teamId : null);
@@ -47,11 +49,11 @@ function SaidaScreenInner() {
         <section className="saida-pane" aria-label="사이다와 대화">
           {board && today && mine.me ? (
             <Talk key={board.teamId} board={board} today={today} myId={mine.me.id} nudges={mine.nudges} kakaoOff={!!mine.me && mine.me.kakao.connected && !mine.me.kakao.talkMessageConsented}
-              iConsented={mine.team.iConsented} onTeamChanged={mine.reload} onBoardChanged={reload} />
+              iConsented={mine.team.iConsented} onTeamChanged={mine.reload} onBoardChanged={reload} onUploadDone={setFresh} />
           ) : <LoadingCard />}
         </section>
         <aside className="board-pane" aria-label="팀 현황">
-          {board && today ? <TeamPanel board={board} today={today} figure={false} compact /> : <LoadingCard />}
+          {board && today ? <TeamPanel board={board} today={today} figure={false} compact highlightUpload={fresh} onChanged={reload} /> : <LoadingCard />}
         </aside>
       </div>
     </>
@@ -64,8 +66,14 @@ type Answer = {
   needsConfirmation: boolean;
   evidence: { messages: { id: string; at: string; sender: string; text: string }[]; tasks: { id: string; title: string; due: string | null; status: string }[] };
   toolsUsed: { name: string; ok: boolean }[];
+  applied?: { entity: string; id: string; summary: string }[];
 };
-type Item = { id: string; role: "user" | "saida"; text: string; answer?: Answer; rows?: { id: string; label: string; title: string; due: string | null }[]; error?: boolean };
+type Item = {
+  id: string; role: "user" | "saida"; text: string; answer?: Answer; rows?: { id: string; label: string; title: string; due: string | null }[]; error?: boolean;
+  upload?: string;                         // 정리를 마친 업로드(파일 되돌리기 버튼)
+  undo?: { entity: string; id: string };   // 말로 바꾼 내 업무(되돌리기 버튼)
+  done?: boolean;                          // 되돌리기를 이미 누름
+};
 
 const MAX_LEN = 1000;
 const MAX_KEPT = 40;
@@ -120,7 +128,7 @@ function useSoundToggle() {
   return [on, () => setSoundOn(!on)] as const;
 }
 
-export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged, onBoardChanged, compact = false }: {
+export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged, onBoardChanged, onUploadDone, compact = false }: {
   board: NonNullable<ReturnType<typeof useBoard>["board"]>;
   today: string;
   myId: string;
@@ -129,6 +137,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   iConsented: boolean;
   onTeamChanged: () => Promise<void>;
   onBoardChanged: () => Promise<void>;
+  onUploadDone?: (uploadId: string) => void;
   compact?: boolean; // 아래에서 올라오는 대화 시트(따라다니는 작은 사이다가 이미 있으므로 큰 사이다를 그리지 않음)
 }) {
   const { demo, base } = useSource();
@@ -144,6 +153,12 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   const [first, setFirst] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [sound, toggleSound] = useSoundToggle();
+  const [file, setFile] = useState<{ f: File; n: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [giveFailed, setGiveFailed] = useState(false);
+  const [lastUpload, setLastUpload] = useState<string | null>(null);
+  const [celebrate, setCelebrate] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
   const seq = useRef(0);
   const logRef = useRef<HTMLOListElement>(null);
 
@@ -219,9 +234,10 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     const res = await fetch("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ teamId: board.teamId, message: q }) }).catch(() => null);
     const body = res ? ((await res.json().catch(() => null)) as { status: string; data: Answer | null; message: string } | null) : null;
     push(body?.status === "ok" && body.data
-      ? { role: "saida", text: body.data.answer, answer: body.data }
+      ? { role: "saida", text: body.data.answer, answer: body.data, undo: body.data.applied?.[0] ? { entity: body.data.applied[0].entity, id: body.data.applied[0].id } : undefined }
       : { role: "saida", text: `답하지 못했어요. ${body?.message ?? "서버에 연결하지 못했어요."}`, error: true });
     setPending(false);
+    if (body?.data?.applied?.length) await onBoardChanged();
   }
 
   // 대화가 비면 사이다가 무대 가운데에 크게, 대화가 시작되면 위쪽 작은 아바타로(설계 §4.1)
@@ -231,22 +247,59 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   const speaking = pending ? "" : lastSaida ? lastSaida.text : heroText;
   const hasChanges = !!brief && !brief.firstVisit && (brief.changed > 0 || brief.myDueToday > 0);
 
+  // 파일 건네기(설계 §5): 끌어놓기·첨부하면 바로 읽고 정리한다
+  const give = (f: File | undefined | null) => {
+    if (!f) return;
+    setGiving(true);
+    if (demo) return;
+    setGiveFailed(false);
+    setFile((v) => ({ f, n: (v?.n ?? 0) + 1 }));
+  };
+  const onDone = useCallback((r: GiveResult) => {
+    const s = r.summary;
+    const text = s.tasks + s.decisions === 0 && s.topics === 0 ? "새로 정리할 내용이 없었어요." : `주제 ${s.topics}개를 정리했어요. 해결 ${s.resolved}개, 확인 필요 ${s.checks}개예요.`;
+    setItems((prev) => { const next = [...prev, { id: `${Date.now()}-g`, role: "saida" as const, text, upload: r.uploadId }]; keep(key, next); return next; });
+    setLastUpload(r.uploadId);
+    onUploadDone?.(r.uploadId);
+    play("done");
+    setCelebrate(true);
+    window.setTimeout(() => setCelebrate(false), 1000);
+  }, [key, onUploadDone]);
+  async function revertUpload(item: Item) {
+    if (!item.upload || item.done) return;
+    const r = await api<{ reverted: number; skipped: number; note: string }>(`/api/uploads/${item.upload}/revert`, { method: "POST" });
+    setItems((prev) => { const next = prev.map((x) => (x.id === item.id ? { ...x, done: true } : x)); keep(key, next); return next; });
+    push({ role: "saida", text: r.body.data ? `${r.body.data.reverted}개를 되돌렸어요. ${r.body.data.note}` : r.body.message, error: !r.body.data });
+    await onBoardChanged();
+  }
+  async function undo(item: Item) {
+    if (!item.undo || item.done) return;
+    const r = await api(`/api/teams/${board.teamId}/revert`, json("POST", item.undo));
+    setItems((prev) => { const next = prev.map((x) => (x.id === item.id ? { ...x, done: true } : x)); keep(key, next); return next; });
+    push({ role: "saida", text: r.http === 200 ? "되돌렸어요." : r.body.message, error: r.http !== 200 });
+    await onBoardChanged();
+  }
+  // 이번에 정리한 파일의 '확인 필요'는 대화에서 묻는다(업로드당 5개까지, 서버가 정함)
+  // 대화에 남아 있는 정리 결과(같은 탭)의 업로드들 — 새로 고침해도 질문이 다시 보인다
+  const askedUploads = new Set([...items.filter((i) => i.upload && !i.done).map((i) => i.upload!), ...(lastUpload ? [lastUpload] : [])]);
+  const questions = board.clarifications.filter((c) => c.uploadId && askedUploads.has(c.uploadId) && c.askInChat && c.status === "open");
+
   // 파일을 끌어오면 사이다가 반긴다. 놓으면 건네기 칸을 연다
   const drag = {
     onDragEnter: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } },
     onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); },
     onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); setDragging(false); setGiving(true); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); setDragging(false); give(e.dataTransfer.files?.[0]); },
   };
 
   return (
     <div className={`talk ${ready ? "is-ready" : ""} ${dragging ? "is-dragging" : ""} ${compact ? "is-compact" : ""}`} {...drag}>
       {!compact && (
-        <div className={`talk-hero ${started ? "is-avatar" : "is-stage"} ${first ? "is-first" : ""}`}>
-          <div className="hero-figure">
-            <LiveSaida size={200} base={boardIsEmpty(board) ? "empty" : "idle"} mood={mood} pose={pending ? "thinking" : undefined} dragging={dragging} speaking={speaking} label="사이다" />
+        <div className={`talk-hero ${started && !busy ? "is-avatar" : "is-stage"} ${first ? "is-first" : ""}`}>
+          <div className={`hero-figure ${celebrate ? "celebrate" : ""}`}>
+            <LiveSaida size={200} base={giveFailed ? "fail" : boardIsEmpty(board) ? "empty" : "idle"} mood={mood} analyzing={busy} pose={pending ? "thinking" : undefined} dragging={dragging} speaking={speaking} label="사이다" />
           </div>
-          <p className="bubble" role="status"><TypedText text={dragging ? "여기에 놓아 주세요!" : heroText} /></p>
+          <p className="bubble" role="status"><TypedText text={dragging ? "여기에 놓아 주세요!" : busy ? "대화를 읽고 정리하고 있어요…" : giveFailed ? "정리하지 못한 부분이 있어요. 아래에서 다시 시도할 수 있어요." : heroText} /></p>
           {hasChanges && !started && (
             <div className="brief-links">
               {brief.changed > 0 && <Link className="chip chip-sm" href={`${base}/team`}>바뀐 것 보기</Link>}
@@ -261,6 +314,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
 
       <div className="quick" role="group" aria-label="빠른 요청">
         <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><FileUp aria-hidden="true" className="chip-icon" />대화 파일 건네기</button>
+        <input ref={picker} type="file" accept=".csv,.txt,.md" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { give(e.target.files?.[0]); e.target.value = ""; }} />
         <Link className="chip chip-lg" href={`${base}/letters/new`}><HeartHandshake aria-hidden="true" className="chip-icon" />하기 어려운 말 전하기</Link>
         <button type="button" className="chip chip-lg" onClick={askWeek}><CalendarCheck aria-hidden="true" className="chip-icon" />이번 주 내 할 일</button>
       </div>
@@ -275,8 +329,15 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
         <div className="give">
           {demo ? (
             <p className="chat-msg chat-saida">(예시) 예시 화면에서는 파일을 읽거나 저장하지 않아요. 오른쪽 팀 현황이 파일을 정리한 예시 결과예요.</p>
+          ) : file ? (
+            <GiveFlow key={file.n} teamId={board.teamId} file={file.f} members={board.members} iConsented={iConsented} onBusy={setBusy} onFailed={setGiveFailed}
+              onDone={onDone} onBoardChanged={onBoardChanged} onTeamChanged={onTeamChanged} />
           ) : (
-            <UploadFlow teamId={board.teamId} iConsented={iConsented} onTeamChanged={onTeamChanged} onChanged={onBoardChanged} figure={false} />
+            <div className="give-drop">
+              <p><strong>사이다에게 파일을 끌어다 놓거나 골라 주세요.</strong></p>
+              <p className="small muted">카톡 Mac에서 내보낸 CSV, 회의록·문서(TXT·MD). 휴대폰·윈도우 카톡 TXT는 준비 중이에요. 전화번호·이메일·계좌번호는 가려서 저장해요.</p>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => picker.current?.click()}>파일 고르기</button>
+            </div>
           )}
         </div>
       )}
@@ -316,14 +377,17 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
               </ul>
             )}
             {m.answer && <AnswerExtra a={m.answer} base={base} />}
+            {m.upload && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => revertUpload(m)}>{m.done ? "되돌렸어요" : "이 파일 정리 되돌리기"}</button>}
+            {m.undo && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => undo(m)}>{m.done ? "되돌렸어요" : "되돌리기"}</button>}
           </li>
         ))}
+        {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={onBoardChanged} />)}
         {pending && <li className="chat-msg chat-saida chat-pending"><p>사이다가 기록을 확인하고 있어요…(최대 30초)</p></li>}
       </ol>
 
       <form className="chat-form" onSubmit={send}>
         <div className="chat-pill">
-          <button type="button" className="pill-icon-btn" aria-label="대화 파일 첨부" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><Paperclip aria-hidden="true" /></button>
+          <button type="button" className="pill-icon-btn" aria-label="대화 파일 첨부" onClick={() => (demo ? setGiving(true) : picker.current?.click())}><Paperclip aria-hidden="true" /></button>
           <label className="sr-only" htmlFor="chat-input">사이다에게 보낼 메시지</label>
           <textarea id="chat-input" rows={1} maxLength={MAX_LEN} placeholder="예: 담당자 없는 업무 있어?" value={text} onChange={(e) => setText(e.target.value)}
             aria-describedby="chat-help"
@@ -358,3 +422,48 @@ function AnswerExtra({ a, base }: { a: Answer; base: string }) {
     </>
   );
 }
+
+// '확인 필요' 질문 카드(설계 §5.6-3): 팀원 칩·날짜·끝났는지를 고르면 바로 반영. 파일을 올린 사람·팀장·담당자가 답할 수 있다
+function QuestionCard({ q, board, onAnswered }: { q: Clarification; board: Board; onAnswered: () => Promise<void> }) {
+  const [due, setDue] = useState("");
+  const [msg, setMsg] = useState("");
+  const [sending, setSending] = useState(false);
+  const ask = q.field === "assignee" ? "누가 맡을까요?" : q.field === "due" ? "마감은 언제예요?" : "이 일은 끝났나요?";
+  const why = q.reason === "conflict" ? "대화에서 서로 달라요." : q.reason === "unknown_name" ? "대화 속 이름이 팀원과 연결되지 않았어요." : q.reason === "vague_done" ? "끝났다는 말이 분명하지 않아요." : "대화에 없어요.";
+  async function answer(body: Record<string, unknown>) {
+    setSending(true);
+    const r = await api(`/api/clarifications/${q.id}/answer`, json("POST", body));
+    setSending(false);
+    if (r.http === 200) await onAnswered();
+    else setMsg(r.body.message);
+  }
+  return (
+    <li className="chat-card chat-question">
+      <span className="sr-only">사이다 질문:</span>
+      <span className="chat-card-icon" aria-hidden="true"><MessageCircleQuestion /></span>
+      <div className="chat-card-body">
+        <p className="chat-card-title">{q.taskTitle}</p>
+        <p className="chat-card-line">{ask} <span className="muted small">{why}</span></p>
+        <div className="chip-group" role="group" aria-label={ask}>
+          {q.field === "assignee" && board.members.map((m) => <button key={m.userId} type="button" className="chip chip-sm" disabled={sending} onClick={() => answer({ assigneeUserId: m.userId })}>{m.name ?? "닉네임 없음"}{m.isMe ? " (나)" : ""}</button>)}
+          {q.field === "due" && (
+            <>
+              <label className="sr-only" htmlFor={`due-${q.id}`}>마감 날짜</label>
+              <input id={`due-${q.id}`} type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+              <button type="button" className="chip chip-sm" disabled={!due || sending} onClick={() => answer({ due })}>이 날짜로</button>
+            </>
+          )}
+          {q.field === "done" && (
+            <>
+              <button type="button" className="chip chip-sm" disabled={sending} onClick={() => answer({ done: true })}>끝났어요</button>
+              <button type="button" className="chip chip-sm" disabled={sending} onClick={() => answer({ done: false })}>아직이에요</button>
+            </>
+          )}
+          <button type="button" className="chip chip-sm" disabled={sending} onClick={() => answer({ unknown: true })}>모르겠어요</button>
+        </div>
+        {msg && <p className="small give-msg is-warn" role="alert">{msg}</p>}
+      </div>
+    </li>
+  );
+}
+

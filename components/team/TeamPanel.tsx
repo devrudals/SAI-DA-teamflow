@@ -4,6 +4,8 @@
 // 넓은 화면 사이다 화면의 오른쪽 칸과 /team이 같이 쓴다. 개인 요청·리마인드·편지는 여기 없다.
 // 14- R1: 새 타입(Board)으로 그리기까지. 고치기·되돌리기·바뀐 칸 강조는 R3·R4에서 붙인다.
 import Link from "next/link";
+import { createContext, useContext, useState } from "react";
+import { api, json } from "@/lib/client/teams";
 import { Badge, Meta, Missing, StatusBadge } from "@/components/ui";
 import { StatusFigure } from "@/components/Saida";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -14,7 +16,14 @@ import { useSource } from "@/lib/client/source";
 const NOTICE_LABEL = { notice: "공지", deadline: "마감 리마인드", opinion_request: "전체 의견 요청" } as const;
 
 // standalone: /team처럼 이 패널이 화면 전체일 때 제목을 h1로 쓴다
-export function TeamPanel({ board, today, figure = true, compact = false, standalone = false, children }: { board: Board; today: string; figure?: boolean; compact?: boolean; standalone?: boolean; children?: React.ReactNode }) {
+// 방금 정리한 업로드(바뀐 칸 강조)와 되돌린 뒤 다시 불러오기를 안쪽 부품에 넘긴다
+const Ctx = createContext<{ teamId: string; fresh: string | null; onChanged?: () => Promise<void> }>({ teamId: "", fresh: null });
+
+export function TeamPanel({ board, today, figure = true, compact = false, standalone = false, highlightUpload = null, onChanged, children }: { board: Board; today: string; figure?: boolean; compact?: boolean; standalone?: boolean; highlightUpload?: string | null; onChanged?: () => Promise<void>; children?: React.ReactNode }) {
+  return <Ctx.Provider value={{ teamId: board.teamId, fresh: highlightUpload, onChanged }}><Panel board={board} today={today} figure={figure} compact={compact} standalone={standalone}>{children}</Panel></Ctx.Provider>;
+}
+
+function Panel({ board, today, figure, compact, standalone, children }: { board: Board; today: string; figure: boolean; compact: boolean; standalone: boolean; children?: React.ReactNode }) {
   const { base } = useSource();
 
   if (boardIsEmpty(board)) {
@@ -60,7 +69,7 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
         <div className="board-block">
           <h3 className="board-h">확인 필요 <span className="muted small">{checks.length}개</span></h3>
           <ul className="bullet small">
-            {checks.map((c) => <li key={c.id}>{c.taskTitle}: {c.field === "assignee" ? "담당자" : "마감"}{c.reason === "conflict" ? "가 대화에서 서로 달라요" : "가 대화에 없어요"}</li>)}
+            {checks.map((c) => <li key={c.id}>{c.taskTitle}: {c.field === "done" ? "끝났는지 분명하지 않아요" : `${c.field === "assignee" ? "담당자" : "마감"}${c.reason === "conflict" ? "가 대화에서 서로 달라요" : c.reason === "unknown_name" ? "가 팀원과 연결되지 않았어요" : "가 대화에 없어요"}`}</li>)}
           </ul>
         </div>
       )}
@@ -107,8 +116,9 @@ function PanelHead({ board, standalone }: { board: Board; standalone: boolean })
 
 function TodoRow({ t, today }: { t: BoardTask; today: string }) {
   const label = dDayLabel(t.due, today);
+  const { fresh } = useContext(Ctx);
   return (
-    <li className="todo-row">
+    <li className={`todo-row ${fresh && t.uploadId === fresh ? "is-new" : ""}`}>
       <span className={`dday ${label === "오늘" || label.startsWith("D+") ? "is-urgent" : ""}`}>{label}</span>
       <span className="todo-title">{t.title}</span>
       <span className="todo-who small">{t.assignee ? t.assignee.name : <Missing kind="check" />}</span>
@@ -143,6 +153,8 @@ function Evidence({ items }: { items: EvidenceMsg[] }) {
 function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
   const issues = g.decisions.filter((d) => d.kind === "undecided");
   const decided = g.decisions.filter((d) => d.kind === "decided");
+  const { fresh } = useContext(Ctx);
+  const isFresh = (p: Provenance) => !!fresh && p.uploadId === fresh;
   return (
     <article className={`topic-card ${g.resolved ? "is-resolved" : ""}`}>
       <header className="topic-head">
@@ -154,13 +166,13 @@ function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
           <li className="flow-step"><span className="flow-label">논의</span><div><p>{g.topic.discussion}</p><Evidence items={g.topic.evidence} /></div></li>
         )}
         {issues.map((d) => (
-          <li key={d.id} className="flow-step"><span className="flow-label is-issue">쟁점</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} /></div></li>
+          <li key={d.id} className={`flow-step ${isFresh(d) ? "is-new" : ""}`}><span className="flow-label is-issue">쟁점</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} entity="decision" id={d.id} /></div></li>
         ))}
         {decided.map((d) => (
-          <li key={d.id} className="flow-step"><span className="flow-label is-decided">결정</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} /></div></li>
+          <li key={d.id} className={`flow-step ${isFresh(d) ? "is-new" : ""}`}><span className="flow-label is-decided">결정</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} entity="decision" id={d.id} /></div></li>
         ))}
         {g.tasks.map((t) => (
-          <li key={t.id} className="flow-step">
+          <li key={t.id} className={`flow-step ${isFresh(t) ? "is-new" : ""}`}>
             <span className="flow-label is-task">할 일</span>
             <div>
               <p>{t.title} <StatusBadge status={t.status} /></p>
@@ -172,7 +184,7 @@ function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
                   t.assignedBy && `${t.assignedBy.name} 님이 담당을 정함`,
                 ]} />
               </p>
-              <FlowMeta p={t} ev={t.status === "done" && t.doneEvidence.length ? t.doneEvidence : t.evidence} />
+              <FlowMeta p={t} ev={t.status === "done" && t.doneEvidence.length ? t.doneEvidence : t.evidence} entity="task" id={t.id} />
             </div>
           </li>
         ))}
@@ -181,8 +193,26 @@ function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
   );
 }
 
-function FlowMeta({ p, ev }: { p: Provenance; ev: EvidenceMsg[] }) {
-  return <div className="flow-meta"><AiMark p={p} /><Evidence items={ev} /></div>;
+function FlowMeta({ p, ev, entity, id }: { p: Provenance; ev: EvidenceMsg[]; entity: "task" | "decision"; id: string }) {
+  return <div className="flow-meta"><AiMark p={p} /><Evidence items={ev} />{(p.uploadId || p.editedBy) && <RevertButton entity={entity} id={id} />}</div>;
+}
+
+// 항목 되돌리기(마지막 변경 하나 취소, 기록이 남고 다시 되돌릴 수 있음). 예시 화면에서는 보이지 않음
+function RevertButton({ entity, id }: { entity: "task" | "decision"; id: string }) {
+  const { demo } = useSource();
+  const { teamId, onChanged } = useContext(Ctx);
+  const [msg, setMsg] = useState("");
+  if (demo || !onChanged) return null;
+  return (
+    <>
+      <button type="button" className="link-button revert-link" onClick={async () => {
+        const r = await api(`/api/teams/${teamId}/revert`, json("POST", { entity, id }));
+        if (r.http === 200) await onChanged();
+        else setMsg(r.body.message);
+      }}>되돌리기</button>
+      {msg && <span className="small give-msg is-warn" role="alert">{msg}</span>}
+    </>
+  );
 }
 
 function FutureNote() {

@@ -18,10 +18,12 @@ export type Provenance = {
 };
 
 // 주제 한 장 = 논의 → 쟁점(미결정) → 결정 → 다음 할 일
+export type TopicNote = { id: string; content: string; at: string; evidence: EvidenceMsg[] };
 export type Topic = Provenance & {
   id: string;
   title: string;
   discussion: string; // 논의 흐름 요약
+  notes?: TopicNote[]; // 논의 흐름 하나하나(노선도의 ● 역). 없으면 discussion 한 줄을 역 하나로
   evidence: EvidenceMsg[];
   createdAt: string;
 };
@@ -47,6 +49,7 @@ export type BoardDecision = Provenance & {
   kind: "decided" | "undecided"; // undecided = 쟁점
   evidence: EvidenceMsg[];
   createdAt: string;
+  supersedesId?: string | null; // 바뀐 결정이면 바뀌기 전 결정 ID(노선도의 ◇)
 };
 
 // 확인 필요: 담당자·마감이 대화에 없거나 서로 충돌할 때. 업로드 1건당 처음 5개만 사이다가 대화로 묻는다.

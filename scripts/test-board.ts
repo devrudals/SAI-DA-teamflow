@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { groupByTopic, isAiSummary, topicResolved, weekTodo, type BoardDecision, type BoardTask, type Topic } from "../lib/model/board.ts";
 import { briefLine, myOpenTasks, weekReply, type MyNudge } from "../lib/saida/brief.ts";
 import { DEMO_BOARD, DEMO_ME_ID, DEMO_NUDGES, DEMO_TODAY } from "../lib/demo/board.ts";
+import { buildMetro, stationText, stressBoard } from "../lib/model/metro.ts";
 
 const tests: [string, () => void][] = [];
 const t = (n: string, f: () => void) => tests.push([n, f]);
@@ -74,6 +75,27 @@ t("예시 데이터는 새 타입 규칙을 지킨다(근거 1개 이상, 해결
   const ids = new Set(DEMO_BOARD.topics.map((p) => p.id));
   for (const x of [...DEMO_BOARD.tasks, ...DEMO_BOARD.decisions]) assert.ok(x.topicId === null || ids.has(x.topicId), `${x.id} 없는 주제`);
   assert.match(briefLine(myOpenTasks(DEMO_BOARD.tasks, DEMO_ME_ID), DEMO_NUDGES, DEMO_TODAY), /있어요/);
+});
+
+t("노선도: 예시 데이터 — 역 종류·시간순·해결된 주제는 아래·바뀐 결정 연결", () => {
+  const m = buildMetro(DEMO_BOARD, DEMO_TODAY);
+  const kinds = new Set(m.lines.flatMap((l) => l.stations.map((s) => s.kind)));
+  for (const k of ["discussion", "issue", "decision", "changed", "task", "done"]) assert.ok(kinds.has(k as never), k);
+  for (const l of m.lines) assert.deepEqual(l.stations.map((s) => s.at), [...l.stations.map((s) => s.at)].sort());
+  assert.equal(m.lines.at(-1)?.resolved, true);
+  assert.deepEqual(m.links, [{ from: "d:D-02", to: "d:D-05" }]);
+  assert.ok(m.days.includes(DEMO_TODAY));
+});
+t("노선도: 글로 읽기(할 일은 담당·마감, 담당 없으면 '확인 필요')", () => {
+  const m = buildMetro(DEMO_BOARD, DEMO_TODAY);
+  const all = m.lines.flatMap((l) => l.stations);
+  assert.match(stationText(all.find((s) => s.ref.id === "TK-01")!, DEMO_TODAY), /할 일: 설문조사 문항 초안 작성, 담당 김하늘, 마감 11월 30일\(D-2\)/);
+  assert.match(stationText(all.find((s) => s.ref.id === "TK-05")!, DEMO_TODAY), /담당 확인 필요/);
+});
+t("노선도: 주제 10개·역 50개도 줄 10개·역 50개로 만들어짐", () => {
+  const m = buildMetro(stressBoard(10, 50), "2026-11-20");
+  assert.equal(m.lines.length, 10);
+  assert.equal(m.stationCount, 50);
 });
 
 let pass = 0;

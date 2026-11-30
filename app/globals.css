@@ -3129,3 +3129,347 @@ html.sheet-open body {
 .shell[data-skin="v2"] .status-figure.is-text {
   display: block;
 }
+
+/* ── P4 노선도(설계 §6.1) ── */
+.metro {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.metro-h {
+  display: flex;
+  border-radius: var(--r-card);
+  background: rgb(255 255 255 / 62%);
+  box-shadow: var(--glass-hi);
+  padding: 6px 0;
+}
+
+.metro-svg {
+  display: block;
+  flex: none;
+}
+
+.metro-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.metro-day {
+  font-size: 12px;
+  fill: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metro-day.is-today {
+  fill: var(--deep-green);
+  font-weight: 800;
+}
+
+.metro-title {
+  font-size: 14px;
+  font-weight: 800;
+  fill: var(--deep-ink);
+}
+
+.metro-sub {
+  font-size: 11.5px;
+  fill: var(--text-muted);
+}
+
+.metro-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  fill: var(--deep-ink);
+}
+
+.metro-extra {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--deep-green);
+  font-variant-numeric: tabular-nums;
+}
+
+.metro-extra.is-urgent {
+  fill: var(--warning);
+}
+
+.metro-st {
+  cursor: pointer;
+}
+
+.metro-glow {
+  fill: rgb(189 244 59 / 70%);
+  animation: metro-pulse 1.6s ease-in-out 3;
+}
+
+@keyframes metro-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+
+.metro-v {
+  display: none;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.metro-vline {
+  padding: 14px 14px 10px;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 8px 24px -18px rgb(16 77 57 / 35%);
+}
+
+.metro-vline.is-resolved {
+  opacity: 0.7;
+}
+
+.metro-vtitle {
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.metro-vsub {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.metro-vline > ol {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 세로 노선: 역 기호 줄 가운데를 잇는 굵은 선(왼쪽 색띠가 아니라 기호 사이를 지나는 노선) */
+.metro-vline > ol::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 14px;
+  bottom: 14px;
+  width: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  opacity: 0.8;
+}
+
+.metro-vbtn {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.metro-vglyph {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--deep-green);
+  font-size: 15px;
+  font-weight: 800;
+  box-shadow: 0 0 0 2px var(--line);
+}
+
+.k-issue .metro-vglyph { color: var(--warning); }
+.k-done .metro-vglyph { background: #00a86b; color: #fff; }
+
+.metro-vtext {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.metro-vmeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.metro-vlabel {
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.metro-vst.is-new .metro-vglyph {
+  box-shadow: 0 0 0 2px var(--line), 0 0 0 7px rgb(189 244 59 / 70%);
+}
+
+.metro-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+@media (max-width: 1079px) {
+  .metro-h,
+  .metro-list {
+    display: none;
+  }
+
+  .metro-v {
+    display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metro-glow {
+    animation: none;
+  }
+}
+
+/* ── P3 파일 건네기 흐름: 실제 처리 단계 표시·질문 칩·바뀐 칸 강조 ── */
+.give-flow,
+.give-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi);
+}
+
+.give-drop {
+  border: 2px dashed rgb(16 77 57 / 28%);
+  align-items: flex-start;
+}
+
+.give-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.give-step {
+  display: grid;
+  grid-template-columns: 24px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.give-step.is-wait {
+  color: var(--text-muted);
+}
+
+.give-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--deep-green);
+}
+
+.give-step.is-ok .give-icon {
+  background: var(--soda-lime);
+}
+
+.give-step.is-fail .give-icon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.give-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.give-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgb(16 77 57 / 22%);
+}
+
+.spin {
+  animation: spin 1.1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.give-label {
+  font-weight: 700;
+}
+
+.give-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.give-msg.is-warn {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.chat-action {
+  margin-top: 6px;
+}
+
+.chat-question .chip-group {
+  margin-top: 6px;
+}
+
+.chat-question input[type="date"] {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+}
+
+/* 방금 정리한 칸: 라임빛으로 잠깐 반짝(테두리·왼쪽 색띠 아님) */
+.todo-row.is-new,
+.flow-step.is-new {
+  animation: fresh-glow 1.8s ease-in-out 2;
+  border-radius: var(--r-card);
+}
+
+@keyframes fresh-glow {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: rgb(189 244 59 / 45%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin,
+  .todo-row.is-new,
+  .flow-step.is-new {
+    animation: none;
+  }
+
+  .todo-row.is-new,
+  .flow-step.is-new {
+    background-color: rgb(189 244 59 / 30%);
+  }
+}
+
+.revert-link {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 사이다 무대: 그림 크기는 무대(hero-figure)가 정한다(작은 아바타로 줄 때도 맞춰 줄어듦) */
+.hero-figure .live-saida {
+  width: 100% !important;
+  height: 100% !important;
+}

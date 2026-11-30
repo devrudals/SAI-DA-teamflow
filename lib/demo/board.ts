@@ -27,6 +27,16 @@ const topics: Topic[] = [
   { ...ai, id: "P-kickoff", title: "서비스 이름·회의 방식", discussion: "서비스 이름과 정기 회의 시간을 정했어요.", evidence: [ev("M-0420", "2026-11-25T21:30:00", "서준", "그럼 이름은 사이다로 가는 걸로!")], createdAt: at },
 ];
 
+// 논의 흐름(노선도의 ● 역)
+topics[0].notes = [
+  { id: "NT-s1", content: "설문 문항 초안은 하늘이 쓰기로 함", at: "2026-11-25T21:03:00+09:00", evidence: [topics[0].evidence[0]] },
+  { id: "NT-s2", content: "배포 채널을 두고 의견이 갈림", at: "2026-11-27T18:50:00+09:00", evidence: [topics[0].evidence[1]] },
+];
+topics[1].notes = [
+  { id: "NT-p1", content: "발표 자료 역할을 나눔", at: "2026-11-26T22:10:00+09:00", evidence: [topics[1].evidence[0]] },
+  { id: "NT-p2", content: "발표자를 몇 명으로 할지 이야기 중", at: "2026-11-27T19:10:00+09:00", evidence: [topics[1].evidence[1]] },
+];
+
 const tasks: BoardTask[] = [
   { ...ai, id: "TK-01", topicId: "P-survey", title: "설문조사 문항 초안 작성", assignee: P.m1, assignedBy: null, due: "2026-11-30", dueComputed: false, status: "in_progress", evidence: [topics[0].evidence[0]], doneEvidence: [], createdAt: at },
   { ...ai, id: "TK-02", topicId: "P-present", title: "발표 자료 3~5장 (서비스 흐름)", assignee: P.m1, assignedBy: null, due: "2026-12-03", dueComputed: true, status: "planned", evidence: [topics[1].evidence[0]], doneEvidence: [], createdAt: at },
@@ -42,6 +52,7 @@ const decisions: BoardDecision[] = [
   { ...ai, id: "D-04", topicId: "P-present", kind: "undecided", content: "발표자 (1명 또는 2명)", evidence: [topics[1].evidence[1]], createdAt: at },
   { ...ai, id: "D-01", topicId: "P-kickoff", kind: "decided", content: "서비스 이름은 '사이:다'로 확정", evidence: [topics[3].evidence[0]], createdAt: at },
   { ...ai, id: "D-02", topicId: "P-kickoff", kind: "decided", content: "정기 회의는 매주 화요일 저녁 8시 온라인", evidence: [ev("M-0431", "2026-11-25T21:44:00", "도윤", "화요일 8시 줌 좋아요")], createdAt: at },
+  { ...ai, id: "D-05", topicId: "P-kickoff", kind: "decided", supersedesId: "D-02", content: "정기 회의를 수요일 저녁 9시로 옮김", evidence: [ev("M-0468", "2026-11-27T18:58:00", "서준", "화요일은 다들 수업이 늦게 끝나서 수요일 9시로 옮겨요")], createdAt: at },
 ];
 
 const memberOptions = Object.values(P).map((p) => ({ value: p.userId, label: p.name }));

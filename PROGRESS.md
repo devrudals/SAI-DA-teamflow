@@ -25,6 +25,9 @@
 | 13+ | 개선 1단계(정식 화면 실제 데이터·/demo·데이터 삭제) 완료·확인됨. 2·3단계는 14- 리디자인으로 대신함 | 2026-11-29 |
 | 14- | 리디자인 R1(화면 구조) 완료 보고 | 2026-11-30 |
 | P1 | §2 비주얼 ② 사이다 화면 → ③ 전체 적용(체크포인트 1) | 2026-12-01 |
+| P2 | 캐릭터·모션·기분·효과음·브리핑·따라다니는 사이다 완료(체크포인트 2·3) | 2026-12-01 |
+| P3 | 파일 읽기·가리기·HMAC·자동 반영·확인 필요·되돌리기·말로 상태 바꾸기·데이터 이전·실제 AI 1회 완료(체크포인트 4·5). 휴대폰·윈도우 TXT만 표본 대기 | 2026-12-01 |
+| P4 | ① 노선도 방식·데이터 모양 완료(확정으로 봄), ②부터 Kiro가 이어받음 | 2026-12-01 |
 | P2 ① 수정 + P1 ③ | 체크포인트 1 완료(커밋 106160d). 이후 사용자 요청으로 체크포인트에서 멈추지 않고 끝까지 진행 | 2026-12-01 |
 | 14- 리디자인 v2 | P1~P7로 계획 교체(기존 R2~R6 대체, R1 결과는 유지). 설계: `docs/SAIDA_리디자인_v2_설계.md` | 2026-12-01 |
 
@@ -660,6 +663,16 @@ lib/kakao, lib/parser, lib/crypto, agents, tools, schemas, db, scripts, tests/fi
 | A9 | 효과음 | 기본 꺼짐, localStorage `saida.sound`, 켜도 첫 입력 뒤에만, 사이다 무대 버튼과 프로필 메뉴에서 켜기 | 설계 §3.5 그대로 |
 | A10 | 브리핑 '바뀐 것' | 마지막 방문 이후 생기거나 바뀐 업무·결정·공지 수(P3에서 바뀐 기록 change_log 기준으로 바꿈) | 지금 있는 표로 셀 수 있는 가장 정확한 값 |
 | A11 | 한 화면에 사이다 하나 | 사이다 화면 밖에서는 상태 안내 자리(StatusFigure)가 그림 대신 글만 두고 표정을 따라다니는 작은 사이다에게 넘김 | §3.7 '한 화면에 하나'와 §4.5 '따라다니는 사이다'를 함께 지키는 방법 |
+| A12 | 이름 연결의 [모르겠어요] | 저장하지 않음(그 이름이 맡은 일은 '확인 필요', 다음 업로드에 다시 물음) | 추측으로 연결하지 않는 쪽이 안전. 한 번 고른 연결만 저장(사용자 결정 2) |
+| A13 | 되돌린 파일을 다시 건넸을 때 | [다시 정리하기] 버튼 없이 안내만 | 같은 대화를 다시 정리하면 같은 결과가 나옴(규칙 4) |
+| A14 | 개발 점검용 출처 | next dev에서만 같은 포트의 127.0.0.1을 localhost와 같은 화면으로 인정 | 점검 때 사용자의 localhost 로그인 쿠키를 건드리지 않으려고. 배포(production)에는 영향 없음 |
+| A15 | 진행 표시의 처음 세 단계 | 읽기·중복 거르기·민감 정보 가리기는 서버의 한 요청 → 응답이 오면 실제 숫자와 함께 '완료' | 가짜 진행률 금지. 주제 묶기·정리(묶음 i/N)는 따로 요청 |
+| A16 | [되돌리기] 보이는 곳 | 변경 기록이 있는 항목(자동 정리·사람이 고친 것)에만, 예시 화면엔 없음 | 기록 없는 항목은 되돌릴 것이 없음 |
+| A17 | 완료가 애매한 업무의 마감 | 마감은 따로 묻지 않고 '끝났나요?'만 | 질문 수(업로드당 5개)를 아끼고 핵심부터 |
+| A18 | 주제 키가 빠진 항목 | 근거 메시지가 겹치는 주제 → 근거가 가장 가까운 주제로 | 실제 AI 1회에서 업무 3개 모두 주제 키가 빠짐. AI를 다시 부르지 않고 서버가 보완(+ 프롬프트에 '반드시 topicKey, 주제 2~3개') |
+| A19 | 말로 내 업무 바꾸기 범위 | 상태(예정·진행 중·끝남)만 바로 반영. 담당·마감은 기존 제안(proposeTaskChange)·확인 필요로. 다른 사람 업무 확인 요청은 업무·날짜당 1번 | 설계 §4.6 '상태' 그대로, 가장 좁게 |
+| A20 | 기존 데이터 이전 | 예전 키와 맞지 않는 메시지는 키를 두고 본문만 가림(실제로 0개), 검색 문서 벡터는 다시 만들지 않음(AI 호출 필요), 추출 후보 '주제'는 '주제 없이' 논의 메모로 | 백업 후 한 트랜잭션, 전후 개수 8개 검증 |
+| A21 | 정리 뒤 부가 작업 | 업로드 정리가 처음 끝날 때 한 번: 참여 요청 + 의미 검색 문서(실패해도 정리 결과와 무관). 실제 AI 시험 주소는 부가 작업 없이 | 임베딩도 AI 호출이라 시험 횟수를 지키려고 |
 
 ### 체크포인트 2: /dev/saida 대기 동작
 - `components/saida/LiveSaida.tsx`: 매 프레임 계산(미리 만든 영상·GIF 없음). 숨쉬기(3.6초 주기로 크기 ±1.2%), 젤리 출렁임(꽃잎 깊이·회전을 서로 다른 주기로), 불규칙 깜빡임(2~6초, 18%는 두 번), 시선(포인터·손가락·입력칸 포커스·끌어온 파일), 누르기(감쇠 스프링으로 찌그러졌다 튀기). 상태 기계 `lib/saida/machine.ts`(순수 함수), 기분 `lib/saida/mood.ts`
@@ -713,7 +726,80 @@ lib/kakao, lib/parser, lib/crypto, agents, tools, schemas, db, scripts, tests/fi
 
 **휴대폰·윈도우 카톡 TXT 표본 요청**: 마지막 보고에 목록(파서는 '대기')
 
-### 체크포인트 5(진행 중 — 사용 한도로 여기서 멈춤, 2026-12-01)
+### 체크포인트 5 (2026-12-01, 사용 한도로 한 번 멈춘 뒤 이어서 완료)
 **끝난 것(서버·데이터)**: 백업(`scripts/backup-db.ts` → data/private/backup/, 행 수 검증), 스키마(upload_batches·topics·topic_notes·clarifications·change_log, tasks·decisions·uploads 열 추가, nudges 종류 제약 교체 1건), 민감 정보 가리기(`lib/privacy/mask.ts`, test:privacy 7/7), HMAC 중복 키·파일 중복(409)·회의록 MD/TXT 형식·카톡 TXT는 '대기'로 거절(test:parser 29/29), 자동 반영 계획(`lib/analysis/apply.ts`, '해결됨' 서버 검증·반례 5종·확인 필요 5개 상한, test:apply 16/16), 묶음별 정리(`lib/analysis/pipeline.ts`: plan·batch·retry·진행 조회), 항목·파일 되돌리기(`lib/board/revert.ts`), 확인 필요 답하기(`lib/board/clarify.ts`), API(`/api/uploads/[id]/plan|batch|retry|revert`, `/api/teams/[id]/revert`, `/api/clarifications/[id]/answer`, 개발용 `/api/dev/batch`), 팀 현황이 새 표를 읽음, 브리핑이 change_log 기준. 새 통합 점검 `npm run check:pipeline` 38/38, check:upload 29/29·analysis 23/23·api 53/53·db 47/47 등 통과
 **남은 것**: ① 사이다 화면의 끌어놓기 → 단계 표시 → 자동 정리 → 확인 필요 질문 칩 → 되돌리기 화면(지금은 예전 UploadFlow), 오른쪽 현황 바뀐 칸 강조·분석 모션 연결 ② 말로 내 업무 상태 바꾸기(에이전트 도구 setMyTaskStatus·status_check) ③ 기존 데이터 이전 스크립트(백업은 끝남, 이전은 아직 안 함 — DB 데이터 그대로) ④ 실제 AI 분석 1회 ⑤ 휴대폰·윈도우 TXT(표본 대기) ⑥ push
+
+### P4. 팀 현황(§6) ① 노선도 방식·데이터 모양(2026-12-01, 사용자 확인 대기)
+- 방식: 직접 그린 SVG(라이브러리 없음, `components/team/Metro.tsx`). 노트북 가로(주제 이름 칸 고정, 날짜 쪽만 가로 스크롤, 처음엔 오늘 쪽), 휴대폰 주제마다 세로 노선(HTML 목록이라 그 자체가 글), 노트북에는 '노선도를 글로 보기'(화면 읽기·키보드용, SVG는 장식으로 숨김)
+- 데이터(`lib/model/metro.ts`, 저장하지 않고 Board에서 계산): 줄 = 주제(해결된 주제는 아래, 그 안에서는 최근에 움직인 주제가 위, '주제 없이'는 마지막), 역 = 논의●(topic_notes 하나하나)·쟁점○·결정◆·바뀐 결정◇(supersedes_id)·할 일▶(담당·D-day)·해결✔, 역 시각 = 근거 메시지 중 가장 이른 것(없으면 만든 시각), 연결 = 바뀐 결정 → 바뀌기 전 결정(점선), 날짜 칸 = 역이 있는 날 + 오늘(빈 날은 건너뜀), 칸 너비 = 그날 역이 가장 많은 줄의 역 수(이름이 겹치지 않음)
+- Board 모양 추가: `Topic.notes`(논의 하나하나), `BoardDecision.supersedesId`. 예시 데이터에 논의 4개·바뀐 결정 1개(정기 회의 화요일 8시 → 수요일 9시)
+- 점검: test:board 10/10(노선도 3개 추가), 주제 10개·역 50개(`/dev/metro?mode=stress`)도 줄 10개·날짜 칸 25개로 읽힘
+
+**체크포인트 5 이어서 끝낸 것**
+- ① 사이다 화면 업로드 흐름(`components/saida/GiveFlow.tsx`, 예전 UploadFlow 지움): 사이다에게 끌어놓기·[대화 파일 건네기]·첨부 → 읽기·중복 거르기·민감 정보 가리기(실제 숫자) → 처음 보는 이름은 팀원 칩·[모르겠어요] → 동의가 덜 됐으면 그 자리에서 [나도 동의하기] → 주제 묶기 → 정리(묶음 i/N, 묶음마다 오른쪽 현황 다시 불러옴) → "주제 N개를 정리했어요. 해결 N개, 확인 필요 N개예요" + [이 파일 정리 되돌리기] → 확인 필요 질문 카드(팀원 칩·날짜·끝났어요/아직이에요·모르겠어요). 분석 중 사이다는 무대 크기로 커지고 몸속 기포·눈 굴리기, 끝나면 축하 기포·완료 소리(켜 둔 경우), 실패하면 걱정 표정 + 이유 + [다시 시도]. 오른쪽 현황은 방금 정리한 칸이 라임빛으로 반짝, 항목마다 [되돌리기]
+- ② 말로 내 업무 상태 바꾸기: 에이전트 도구 `setMyTaskStatus`(내 업무만, 고친 사람·change_log, 대화에 [되돌리기]), `requestStatusCheck`(다른 사람 업무는 담당자에게 status_check 개인 요청만, 업무·날짜당 1번). 화면은 도구가 실제로 반영한 결과(`applied`)만 보고 되돌리기 버튼을 그림
+- ③ 기존 데이터 이전(`scripts/migrate-v2.ts`): 실행 직전 백업 `data/private/backup/2026-11-30T21-02-17-868Z`. 메시지 113개 모두 예전 키와 일치 → HMAC 키로, 가린 정보 0개, 추출 후보 14개 → 논의 메모 5·결정/쟁점 9(AI 정리, change_log 14), 후보 대기 0. 전후 검증 8개 통과, 다시 돌리면 '이미 HMAC 113'(두 번 이전 안 됨)
+- ④ 실제 AI 분석 1회(허락 1회, `node scripts/check-ai-pipeline.ts`, 가상 대화 kakao-mac-a.csv, 모델 openrouter/free): 묶음 1개, 요청 1번(재시도 없음), 36초, 형식 검증 통과·반영 성공. 결과 주제 7·업무 3·결정/쟁점 4·확인 필요 2(대화 질문 2), 해결 0. 업무 3개 모두 주제 키가 빠져 '주제 없이'로 들어감 → A18로 서버 보완(테스트 추가). 주제가 7개로 잘게 나뉨 → 주제 합치기(P4) 필요
+- ⑤ 휴대폰·윈도우 카톡 TXT: 표본 없음 → 파서 '대기'(카톡 TXT처럼 보이면 이유와 함께 거절)
+- 점검: lint·typecheck·build 통과. test:env 14, auth 18, parser 29, analysis 31, letters 17, reminders 14, agent 12, rag 5, board 10, saida 15, privacy 7, apply 16. db:check 47, check:env 전부 true, check:api 53, upload 29, analysis 23, pipeline 38, claim 4, agent-tools 28, letters 30, reminders 24, notify 11, account 28, rag 15 — 모두 통과
+- 화면 확인(1366·390, 127.0.0.1 + 저장한 예시 응답): 이름 연결 → 정리 1/1 → 요약 + 질문 4개 + 바뀐 칸 11개 반짝 → 질문 답하면 줄어듦 → 파일 되돌리기 "11개를 되돌렸어요. 2개는 그 뒤에 고쳐져서 그대로 뒀어요". 스크린샷 `-74`~`-78`
+
+## Kiro 인계 (2026-12-01)
+
+Claude Code가 P1~P3과 P4 ①까지 했고, **P4 ②부터 Kiro가 이어받는다.** 규칙은 `.kiro/steering/saida-rules.md`(항상 적용).
+
+**단계별 현재 상태**
+- 0~13+: 완료(카카오 로그인·나에게 보내기, 업로드·분석·편지·리마인드·에이전트, /demo, 데이터 삭제). 13단계 '에이전트 실제 AI 1회'는 아직 안 함
+- 14- R1: 화면 구조 완료(R2~R6은 v2 P1~P7로 대체)
+- P1 비주얼(§2): 완료 — 모든 화면 유리 패널·탄산 바탕, 색띠·테두리 상자·가운뎃점 0개
+- P2 캐릭터(§3)·브리핑·따라다니는 사이다(§4): 완료
+- P3 파일→분석→자동 반영(§5)·말로 상태 바꾸기(§4.6): 완료(휴대폰·윈도우 TXT만 표본 대기)
+- P4 팀 현황(§6): ① 노선도 방식·데이터 모양 완료(**확정으로 보고** 그대로 씀: `components/team/Metro.tsx`, `lib/model/metro.ts`, `/dev/metro`). 실제 팀 현황 화면에는 아직 안 붙임
+- P5~P7: 시작 전
+
+**다음 할 일(순서)**
+1. P4 ②: 노선도를 팀 현황(`components/team/TeamPanel.tsx`·`TeamScreen.tsx`)에 붙이고, 역 상세(근거·자료·'AI 정리'·고치기·되돌리기), 바뀐 곳 강조(`team_members.last_seen_at` 이후 change_log, 브리핑과 같은 기준), 프로젝트 기간 막대(teams.start_date·end_date, 남은 할 일·확인 필요 수), 이번 주 할 일(마감순·이니셜·확인 필요), 사람별 보기(맡은 일·상태만, 대화량·접속 정보·점수 없음), 대화 속 자료 모음(링크·파일 이름을 정규식으로, 파일 저장 안 함), 바뀐 결정 [확인했어요](`decision_acks`, N명 중 M명만, `nudges` decision_changed). 주제 합치기(topics.merged_into)·항목 고치기 UI도 여기서
+2. P5(§7 편지 모드 + §4.7 회의 안건 + 축하 효과)
+3. P6(§8 /demo 재생·/tour 둘러보기)
+4. P7(§9 전체 점검 + 실제 AI 테스트 + 배포)
+
+**점검 명령(무엇을 보는지)** — DB·API 점검은 `npm run dev`를 켠 뒤
+- `npm run lint` / `npm run typecheck` / `npm run build`(build 전에 dev 서버를 끄고, 끝나면 다시 켬 — `.next`를 같이 씀)
+- 단위(AI·DB 없음): `test:env`(환경변수 형식), `test:auth`(세션·암호화), `test:parser`(카톡 CSV·회의록·형식 판별·HMAC·파일 중복 키), `test:analysis`(추출 스키마·후처리·재시도·주제 보완), `test:apply`('해결됨' 반례·확인 필요 5개·정한 사람·주제 묶기), `test:privacy`(민감 정보 가리기와 가리면 안 되는 숫자), `test:letters`(순화 점검), `test:reminders`(리마인드 규칙), `test:agent`(에이전트 루프), `test:rag`(검색 문서), `test:board`(이번 주 할 일·주제 묶기·노선도), `test:saida`(상태 기계·기분 규칙)
+- DB·API(실제 DB, 테스트 데이터는 만들고 지움): `db:check`(표·제약·읽음 열 없음·원본 파일 열 없음), `check:env`(설정 여부만), `check:api`(주소별 권한·형식), `check:upload`(업로드·중복·HMAC·파일 중복 409), `check:pipeline`(업로드→묶기→정리→질문→되돌리기→회의록 가리기→브리핑, 예시 응답), `check:analysis`(예전 승인 대기 API), `check:claim`(동시 분석), `check:agent-tools`(에이전트 도구 권한·말로 상태 바꾸기), `check:letters`, `check:reminders`, `check:notify`, `check:account`(데이터 삭제), `check:rag`
+- 실제 AI(허락 받고만): `node scripts/check-ai-pipeline.ts`(정리 1묶음), `check:ai-real`, `check:letters-ai`, `check:agent-ai`
+- 화면 점검용 가상 팀: `npm run seed:screens -- <출력.json>` / `npm run seed:screens -- --clean <출력.json>`
+- 데이터 이전: `node scripts/migrate-v2.ts`(확인) / `--apply`(백업 후 실행, 이미 완료), 백업만: `node scripts/backup-db.ts`
+
+**개발 서버**: `npm run dev`(포트 3000, `scripts/check-port.mjs`가 중복 실행을 막음). 브라우저 점검은 `http://127.0.0.1:3000`(사용자의 localhost 로그인 쿠키를 건드리지 않음, 세션 쿠키는 seed가 만든 값을 `document.cookie`로). 휴대폰 390px는 창을 줄일 수 없어 iframe으로. 개발용 화면: `/dev/saida`(캐릭터·움직임), `/dev/metro`(`?mode=stress`), `/dev/upload`(예전 승인 흐름)
+
+**환경변수 이름(값은 `.env.local`에만)**: KAKAO_REST_API_KEY, KAKAO_CLIENT_SECRET, KAKAO_REDIRECT_URI, DATABASE_URL, AI_PROVIDER, AI_MODEL, OPENAI_API_KEY, OPENROUTER_API_KEY, EMBEDDING_MODEL, SESSION_SECRET, TOKEN_ENCRYPTION_KEY, CRON_SECRET, DEDUPE_HMAC_KEY(바꾸면 중복 거르기가 깨짐), APP_BASE_URL. 없는 비밀값 만들기: `npm run gen:secrets`(값은 출력 안 함)
+
+**실제 AI 호출 누적(기록된 것)**: 8단계 분석 실행 3회·요청 4번, 9단계 순화 실행 1회·요청 6번, 12단계 임베딩(12단계 절 참고), P3 분석 실행 1회·요청 1번. 13단계 에이전트 실제 AI는 0회(대기). 모델은 `openrouter/free`(라우터라 요청마다 다른 무료 모델, 무료 하루 50요청 한도를 같이 씀)
+
+**겪은 함정과 해결법**
+- 127.0.0.1에서는 POST가 출처 검사로 막혔음 → next dev에서만 같은 포트 127.0.0.1 허용(A14)
+- `next build`와 `next dev`가 `.next`를 같이 씀 → build 전에 dev를 끄고 다시 켬
+- `cacheComponents`: 렌더 중 `searchParams`·현재 시각을 읽으면 미리 렌더링이 깨짐 → Suspense로 감싸거나 effect에서 읽음
+- Node 타입 제거 실행(스크립트): 상대 경로 import에 `.ts`를 붙이고, 생성자 매개변수 속성 문법을 쓰지 않음. `server-only` 모듈은 스크립트에서 못 씀 → 순수 함수(lib/analysis/apply.ts 등)는 분리
+- Neon HTTP 트랜잭션은 문장 배열(중간에 읽고 판단 불가) → 계획을 먼저 세우고 한 번에 실행, 팀 단위 `pg_advisory_xact_lock`
+- `db:check`의 읽음 열 검사가 `*_seen*`도 잡음 → 허락된 예외만 READ_COLUMN_ALLOWED에. '원본 파일 열 없음' 검사는 `*_hash`를 예외로
+- openrouter/free는 지원 표시만으로 안정적이라 단정하지 않음 → `require_parameters` + Zod 검증 + 1번 재시도. 실제 응답에서 주제 키를 자주 빠뜨림(A18)
+- 사이다 SVG 필터(노이즈·안쪽 그늘)를 매 프레임 다시 그리므로 큰 화면에 여러 개를 두지 않음(한 화면에 하나). 작은 크기(96px 미만)에서는 결을 그리지 않음
+- 휴대폰 고정 입력칸과 '상태 미리보기' 버튼이 겹침 → 위로 올림. 대화 시트 안 입력칸은 고정 규칙보다 우선하는 선택자로
+- 커밋 전 검사 스크립트는 걸리면 실패 코드를 내야 함(한 번 놓친 적 있음, 가짜 DB 주소였음)
+- 점검 때 생긴 빈 가짜 팀 2개(사용자 kakao_id 음수)가 DB에 남아 있음(내용 없음, 지우려면 사용자 확인 후)
+
+**아직 손대지 않은 설계 항목**
+- §6 전부(노선도 연결, 역 상세, 바뀐 곳 강조, 기간 막대, 사람별 보기, 자료 모음 `resources`, 바뀐 결정 확인 `decision_acks` + nudges `decision_changed`), 주제 합치기·항목 고치기 UI
+- §4.7 회의 안건, §7 편지 모드(대화 속), §3.6 편지 전달 축하(효과는 `.celebrate`·`play("send")` 준비됨)
+- §8 /demo 전체 흐름 재생(예시 파일 끌어놓기 → 분석 모션 → 현황 강조 → 질문 → 결정 확인 → 편지 → 축하), /tour 둘러보기
+- §2.3 manifest(standalone), 큰 제목용 둥근 글꼴(후보만: 나눔스퀘어라운드·고운돋움·주아)
+- 휴대폰(안드로이드·iOS)·윈도우 카톡 TXT 파서(표본 대기)
+- 13단계 에이전트 실제 AI 1회, 14단계 배포, 기획서(PDF) 4.2·7.3 고칠 문구 모아 보고(P7)
+
+**필요한 TXT 표본**(`tests/fixtures/`, 이름·내용은 가짜로, 내보낸 파일을 다시 저장하지 말고 그대로)
+- `kakao_windows_sample.txt` + 끝 5~10줄이 겹치는 `kakao_windows_sample_part2.txt`, `kakao_android_sample.txt`, `kakao_ios_sample.txt`, (선택) 같은 대화를 맥 CSV로 내보낸 `kakao_windows_sample.csv`
+- 꼭 들어갈 경우: 머리말(방 이름·저장한 날짜), 날짜가 바뀌는 줄(2일 이상·월 바뀜), 오전·오후 12시대, 여러 줄 메시지(빈 줄 포함, 다음 줄이 날짜·시각으로 시작하는 것), 사진·이모티콘·동영상·파일, 링크, 삭제된 메시지, 입장·퇴장·초대, 답장(인용)·공지 등록·투표·송금 안내 줄, 같은 사람이 같은 분에 같은 말을 연달아 보낸 경우와 다른 분에 보낸 경우, 이름에 띄어쓰기·괄호·이모지, 내용에 `:`·`,`, 가짜 전화번호(`010-1234-5678`, `01012345678`)·이메일·계좌번호·주민번호 형태, 가리면 안 되는 숫자(날짜·시각·금액·10자리 학번)
 

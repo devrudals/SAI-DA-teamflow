@@ -7,9 +7,11 @@ import type { ToolDef } from "./loop";
 
 // 사이다 에이전트 도구. 모두 "로그인한 사용자의 그 팀" 데이터만 본다(팀 구성원 확인은 라우트에서 먼저 한다).
 // 다른 팀원에게 메시지를 보내는 도구는 없다. 편지는 초안만, 업무 변경은 제안만, 리마인드는 나에게만.
+// 리디자인 v2(§4.6): 내 업무의 상태만 말로 바로 바꿀 수 있다(setMyTaskStatus, 바뀐 기록 + 되돌리기). 다른 사람 업무는 확인 요청만(requestStatusCheck).
 // 다른 사람의 편지 원문·참여 요청에 접근하는 도구는 없다.
 
-export type AgentCtx = { user: SessionUser; teamId: string; today: string };
+export type Applied = { entity: "task"; id: string; summary: string };
+export type AgentCtx = { user: SessionUser; teamId: string; today: string; applied?: Applied[] };
 
 const S = (props: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties: props, required });
 const date = { type: "string", description: "YYYY-MM-DD" };
@@ -38,6 +40,16 @@ export const TOOL_DEFS: ToolDef[] = [
     description: "하기 어려운 말을 사이다 순화 절차로 '초안'만 만든다(보내지 않음). recipient는 팀원 닉네임 또는 '팀 전체'",
     parameters: S({ text: { type: "string" }, recipient: { type: "string" } }, ["text", "recipient"]),
   },
+  {
+    name: "setMyTaskStatus",
+    description: "내가 담당인 업무의 상태를 바로 바꾼다(예정 planned·진행 중 in_progress·끝남 done). 다른 사람 업무는 바꿀 수 없다. 바뀐 기록이 남고 화면에서 되돌릴 수 있다",
+    parameters: S({ taskId: { type: "string" }, status: { type: "string", enum: ["planned", "in_progress", "done"] } }, ["taskId", "status"]),
+  },
+  {
+    name: "requestStatusCheck",
+    description: "다른 사람이 담당인 업무의 상태를 확인해 달라고 그 담당자에게 개인 요청만 보낸다(업무는 바꾸지 않음)",
+    parameters: S({ taskId: { type: "string" }, note: { type: "string" } }, ["taskId"]),
+  },
   { name: "createMyReminder", description: "나 자신에게만 업무 리마인드 예약(웹 편지함 + 카톡 동의 시 그날 아침에)", parameters: S({ taskId: { type: "string" }, when: date }, ["taskId", "when"]) },
 ];
 
@@ -45,7 +57,7 @@ const short = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
 async function taskInTeam(ctx: AgentCtx, taskId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(taskId)) throw new Error("업무 ID 형식이 아니에요");
-  const [t] = await db()`SELECT id, title, to_char(due, 'YYYY-MM-DD') AS due, assignee_user_id FROM tasks WHERE id = ${taskId} AND team_id = ${ctx.teamId}`;
+  const [t] = await db()`SELECT id, title, to_char(due, 'YYYY-MM-DD') AS due, assignee_user_id, status FROM tasks WHERE id = ${taskId} AND team_id = ${ctx.teamId} AND reverted_at IS NULL`;
   if (!t) throw new Error("이 팀의 업무가 아니에요");
   return t;
 }
@@ -151,6 +163,33 @@ export async function executeTool(ctx: AgentCtx, name: string, a: Record<string,
         VALUES (${ctx.teamId}, ${t.id}, ${JSON.stringify({ [field]: field === "due" ? t.due : t.title })}, ${JSON.stringify(after)}, ${`[사이다 제안] ${str("reason") ?? ""}`.slice(0, 200)}, '{}')
         RETURNING id`;
       return { proposalId: p.id, status: "pending", note: "제안만 만들었어요. 팀장이나 담당자가 승인해야 업무가 바뀌어요." };
+    }
+    case "setMyTaskStatus": {
+      const t = await taskInTeam(ctx, str("taskId") ?? "");
+      const status = str("status");
+      if (!status || !["planned", "in_progress", "done"].includes(status)) throw new Error("상태는 planned, in_progress, done 중 하나예요");
+      if (t.assignee_user_id !== ctx.user.id) throw new Error("내가 담당인 업무만 바로 바꿀 수 있어요. 다른 사람 업무는 requestStatusCheck로 확인을 요청해 주세요");
+      if (t.status === status) return { applied: false, note: "이미 그 상태예요." };
+      const now = new Date().toISOString();
+      await sql.transaction([
+        sql`UPDATE tasks SET status = ${status}, edited_by = ${ctx.user.id}, edited_at = ${now}, updated_at = now() WHERE id = ${t.id}`,
+        sql`INSERT INTO change_log (team_id, entity, entity_id, action, before, after, actor_user_id)
+            VALUES (${ctx.teamId}, 'task', ${t.id}, 'update', ${JSON.stringify({ status: t.status })}, ${JSON.stringify({ status })}, ${ctx.user.id})`,
+      ]);
+      const label = status === "done" ? "끝남" : status === "in_progress" ? "진행 중" : "예정";
+      ctx.applied?.push({ entity: "task", id: t.id as string, summary: `'${t.title}'을(를) ${label}(으)로 바꿨어요` });
+      return { applied: true, taskId: t.id, before: t.status, after: status, note: "바꿨어요. 화면의 [되돌리기]로 되돌릴 수 있어요." };
+    }
+    case "requestStatusCheck": {
+      const t = await taskInTeam(ctx, str("taskId") ?? "");
+      if (!t.assignee_user_id) throw new Error("담당자가 없는 업무예요. 팀 현황의 '확인 필요'에서 담당자를 정해 주세요");
+      if (t.assignee_user_id === ctx.user.id) throw new Error("내 업무예요. setMyTaskStatus로 바로 바꿀 수 있어요");
+      const note = (str("note") ?? "").slice(0, 120);
+      const rows = await sql`
+        INSERT INTO nudges (team_id, recipient_user_id, kind, topic, body, link_path, related_task_id, nudge_key)
+        VALUES (${ctx.teamId}, ${t.assignee_user_id}, 'status_check', ${t.title as string}, ${`팀원이 이 일의 상태를 궁금해해요.${note ? ` "${note}"` : ""} 바뀌었으면 사이다에게 말해 주세요.`}, '/team', ${t.id}, ${`status:${t.id}:${ctx.today}`})
+        ON CONFLICT DO NOTHING RETURNING id`;
+      return { requested: rows.length > 0, note: rows.length ? "담당자에게 확인 요청을 보냈어요(업무는 그대로예요)." : "오늘 이미 확인 요청을 보냈어요." };
     }
     case "draftLetter": {
       const text = str("text");

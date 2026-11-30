@@ -146,7 +146,7 @@ export function planApply(candidates: Candidate[], ctx: ApplyCtx): Plan {
     plan.summary.tasks++;
     if (status === "done") plan.summary.resolved++;
     if (!assignee) ask(id, "assignee", assigneeReason(c.content.assigneeNote));
-    if (!due && status !== "done") ask(id, "due", c.content.dueNote && /다름|충돌/.test(String(c.content.dueNote)) ? "conflict" : "missing");
+    if (!due && status !== "done" && !vague) ask(id, "due", c.content.dueNote && /다름|충돌/.test(String(c.content.dueNote)) ? "conflict" : "missing");
     if (vague) ask(id, "done", "vague_done");
     if (assignee && assignedVia === "chat" && assignedBy) {
       plan.nudges.push({ recipient: assignee, kind: "assignment", topic: title, body: "팀원이 대화에서 이 일을 맡겼어요. 다르면 바꿀 수 있어요.", taskId: id, key: `assign:${id}` });

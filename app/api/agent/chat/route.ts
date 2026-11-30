@@ -36,5 +36,5 @@ export const POST = handle(async (req: NextRequest) => {
   const run = await runSaidaAgent(user, teamId, message, attachmentNote);
   const meta = { toolsUsed: run.toolLog, llmCalls: run.llmCalls, ms: run.ms, removedCitations: run.removedCitations, plainText: run.plainText, attachment: attachmentNote ?? null };
   if (!run.output) return fail(run.error?.code === "rate_limited" ? 429 : 502, run.error?.message ?? "사이다가 답하지 못했어요.", meta);
-  return ok({ ...run.output, evidence: run.evidence, ...meta });
+  return ok({ ...run.output, evidence: run.evidence, applied: run.applied, ...meta });
 });

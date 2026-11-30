@@ -193,6 +193,19 @@ t("```json 코드 블록으로 감싼 응답도 읽음", async () => {
   assert.equal((await run(f.client)).attempts.length, 1);
 });
 
+t("주제 키가 빠진 항목은 근거가 겹치거나 가장 가까운 주제로(실제 응답 보완)", () => {
+  const seg = { id: "s1", messages: Array.from({ length: 8 }, (_, i) => ({ id: `id${i + 1}`, sentAt: `2026-11-26T20:0${i}:00+09:00`, senderName: "가", content: `메시지 ${i + 1}`, isSystem: false })) };
+  const prep = buildPrompt([seg], [], []);
+  const out = ExtractionOutput.parse({ segments: [{ segmentId: "s1",
+    topics: [{ key: "k1", title: "설문", summary: "설문", evidence: ["m1", "m2"] }, { key: "k2", title: "발표", summary: "발표", evidence: ["m6"] }],
+    issues: [{ summary: "겹침", evidence: ["m2"] }], decisions: [], undecided: [],
+    tasks: [{ title: "가까운 쪽", assigneeName: null, dueText: null, dueDate: null, evidence: ["m7"] }], changes: [] }] });
+  const info = new Map(seg.messages.map((m) => [m.id, { content: m.content, senderName: m.senderName, sentAt: m.sentAt }]));
+  const { candidates } = postProcess(out, prep, info, new Map());
+  assert.equal(candidates.find((c) => c.kind === "issue")?.topicRef, "new:s1:k1");
+  assert.equal(candidates.find((c) => c.kind === "task")?.topicRef, "new:s1:k2");
+});
+
 let pass = 0;
 for (const [n, f] of tests) {
   try {

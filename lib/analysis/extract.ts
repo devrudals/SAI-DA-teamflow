@@ -69,7 +69,7 @@ export const SYSTEM_PROMPT = `당신은 대학생 팀 프로젝트 단톡방 기
 - dueText에는 대화에 적힌 마감 표현을 글자 그대로 옮기세요(예: "일요일까지", "12월 5일"). "다음 주 수요일" 같은 상대 날짜는 그 메시지의 날짜를 기준으로 dueDate(YYYY-MM-DD)를 계산하세요.
 - 기존 업무 목록과 같은 업무로 보이면 tasks에 새로 넣지 말고 changes에 taskRef로 변경(담당자·마감·제목)을 넣으세요.
 - 추측한 결정은 decisions가 아니라 undecided나 issues에 넣으세요.
-- 주제: topics마다 key(k1, k2 …)와 짧은 title을 붙이고, 같은 주제의 쟁점·결정·미결정·업무에는 topicKey로 그 key를 쓰세요. 기존 주제 목록과 같은 주제면 existingRef에 p1 같은 참조를 넣고 topicKey에도 그 참조(p1)를 쓰세요.
+- 주제: topics마다 key(k1, k2 …)와 짧은 title을 붙이고, 같은 주제의 쟁점·결정·미결정·업무에는 반드시 topicKey로 그 key를 쓰세요. 한 묶음의 주제는 2~3개 안으로 크게 묶으세요. 기존 주제 목록과 같은 주제면 existingRef에 p1 같은 참조를 넣고 topicKey에도 그 참조(p1)를 쓰세요.
 - 기존 결정이 바뀌었으면 새 결정의 supersedesRef에 바뀐 결정의 참조(d1 …)를 넣으세요.
 - 업무 status는 대화로 분명할 때만: 담당자 본인이 "제출했어요", "끝냈어요", "올렸어요"처럼 끝냈다고 말했거나 그 업무의 결과물(링크·파일)을 공유했을 때만 "done"이고, 그 메시지 ID를 doneEvidence에 넣으세요. "아직 못 했어요", "다 했나요?", "내일까지 할게요", 다른 사람이 전한 말("끝냈대요")은 done이 아닙니다. 진행 중이라고 말하면 "in_progress", 그 밖에는 "planned".
 - 기존 업무가 끝났다고 분명하면 changes에 field "status", newValue "done"으로 넣고 evidence에 완료 메시지를 넣으세요.
@@ -202,11 +202,19 @@ export function postProcess(
       if (tp.key) keys.set(tp.key, existing ? `existing:${existing.id}` : `new:${seg.segmentId}:${tp.key}`);
     }
     const onlyTopic = seg.topics.length === 1 ? (keys.values().next().value ?? null) : null;
-    const refOf = (k: string | null | undefined): string | null => {
+    // 키가 없을 때(실제 응답에서 자주 빠짐): 근거 메시지가 겹치는 주제 → 근거가 가장 가까운 주제(메시지 순번 기준)
+    const num = (e: string) => Number(e.replace(/^m/, "")) || 0;
+    const topicEv = seg.topics.map((tp, i) => ({ ref: tp.key ? keys.get(tp.key)! : `new:${seg.segmentId}:${tp.key ?? `auto${i + 1}`}`, ev: tp.evidence }));
+    const refOf = (k: string | null | undefined, ev: string[] = []): string | null => {
       if (k && keys.has(k)) return keys.get(k)!;
       const ex = k ? prepared.topicMap.get(k) : undefined;
       if (ex) return `existing:${ex.id}`;
-      return onlyTopic;
+      if (onlyTopic) return onlyTopic;
+      if (!topicEv.length || !ev.length) return null;
+      const overlap = topicEv.find((t) => t.ev.some((e) => ev.includes(e)));
+      if (overlap) return overlap.ref;
+      const dist = (t: { ev: string[] }) => Math.min(...t.ev.map((a) => Math.min(...ev.map((b) => Math.abs(num(a) - num(b))))));
+      return [...topicEv].sort((a, b) => dist(a) - dist(b))[0].ref;
     };
 
     seg.topics.forEach((tp, i) => {
@@ -228,7 +236,7 @@ export function postProcess(
         }
         const content: Record<string, unknown> = { [field]: (it as Record<string, unknown>)[field] };
         if (kind === "decision" && it.supersedesRef) content.supersedesId = prepared.decisionMap.get(it.supersedesRef) ?? null;
-        candidates.push({ kind, content, evidenceMessageIds: ids, topicRef: refOf(it.topicKey) });
+        candidates.push({ kind, content, evidenceMessageIds: ids, topicRef: refOf(it.topicKey, it.evidence) });
       }
     };
     simple("issue", seg.issues, "summary");
@@ -259,7 +267,7 @@ export function postProcess(
         candidates.push({ kind: "change", content: { taskId: same.t.id, taskTitle: same.t.title, changes, reason: "기존 업무와 같은 업무로 보여 변경 제안으로 바꿈" }, evidenceMessageIds: ids });
         continue;
       }
-      candidates.push({ kind: "task", content: { title: t.title, ...who, ...due, status, doneEvidenceIds }, evidenceMessageIds: ids, topicRef: refOf(t.topicKey) });
+      candidates.push({ kind: "task", content: { title: t.title, ...who, ...due, status, doneEvidenceIds }, evidenceMessageIds: ids, topicRef: refOf(t.topicKey, t.evidence) });
     }
 
     for (const c of seg.changes) {

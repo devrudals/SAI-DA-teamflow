@@ -14,7 +14,7 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
                t.edited_by, eb.nickname AS edited_by_name, t.edited_at, t.created_at
         FROM tasks t LEFT JOIN users u ON u.id = t.assignee_user_id LEFT JOIN users ab ON ab.id = t.assigned_by LEFT JOIN users eb ON eb.id = t.edited_by
         WHERE t.team_id = ${teamId} AND t.reverted_at IS NULL ORDER BY t.due NULLS LAST, t.created_at`,
-    sql`SELECT d.id, d.content, d.kind, d.evidence_message_ids, d.origin, d.upload_id, d.topic_id, d.edited_by, eb.nickname AS edited_by_name, d.edited_at, d.created_at
+    sql`SELECT d.id, d.content, d.kind, d.evidence_message_ids, d.supersedes_id, d.origin, d.upload_id, d.topic_id, d.edited_by, eb.nickname AS edited_by_name, d.edited_at, d.created_at
         FROM decisions d LEFT JOIN users eb ON eb.id = d.edited_by WHERE d.team_id = ${teamId} AND d.reverted_at IS NULL ORDER BY d.created_at DESC`,
     sql`SELECT n.id, n.kind, n.title, n.body, n.created_at, n.notice_key, u.nickname AS author
         FROM notices n LEFT JOIN users u ON u.id = n.created_by WHERE n.team_id = ${teamId} ORDER BY n.created_at DESC LIMIT 30`,
@@ -51,7 +51,8 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     members: members.map((r) => ({ userId: r.user_id, name: r.nickname ?? null, role: r.role, isMe: r.user_id === me.id, consented: !!r.consented_at })),
     topics: topics.map((r): Topic => {
       const ns = notesBy.get(r.id) ?? [];
-      return { ...prov(r), id: r.id, title: r.title, discussion: ns.map((n) => n.content).join(" → "), evidence: evidence(ns.flatMap((n) => n.evidence_message_ids)), createdAt: new Date(r.created_at).toISOString() };
+      const list = ns.map((n) => ({ id: n.id as string, content: n.content as string, at: new Date(n.created_at).toISOString(), evidence: evidence(n.evidence_message_ids) }));
+      return { ...prov(r), id: r.id, title: r.title, discussion: ns.map((n) => n.content).join(" → "), notes: list, evidence: evidence(ns.flatMap((n) => n.evidence_message_ids)), createdAt: new Date(r.created_at).toISOString() };
     }),
     tasks: tasks.map((r): BoardTask => ({
       ...prov(r),
@@ -73,6 +74,7 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
       topicId: r.topic_id ?? null,
       content: r.content,
       kind: r.kind,
+      supersedesId: r.supersedes_id ?? null,
       evidence: evidence(r.evidence_message_ids),
       createdAt: new Date(r.created_at).toISOString(),
     })),

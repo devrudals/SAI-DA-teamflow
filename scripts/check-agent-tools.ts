@@ -55,6 +55,26 @@ try {
   check("proposeTaskChange: 제안만(대기), 업무는 그대로", p?.status === "pending" && still.d === kst(3));
   check("proposeTaskChange: 다른 팀 업무는 거부", (await tool(A, T, "proposeTaskChange", { taskId: other.id, field: "due", value: kst(5), reason: "x" })).http === 400);
   check("proposeTaskChange: 담당자 변경은 지원 안 함(사람이 결정)", (await tool(A, T, "proposeTaskChange", { taskId: mine.id, field: "assignee", value: "x", reason: "x" })).http === 400);
+  // 리디자인 v2 §4.6: 말로 내 업무 상태 바꾸기
+  const [teamTask] = await sql`SELECT id FROM tasks WHERE team_id = ${T} AND title = '팀원 업무'`;
+  const st = await tool(A, T, "setMyTaskStatus", { taskId: mine.id, status: "in_progress" });
+  const [after] = await sql`SELECT status, edited_by FROM tasks WHERE id = ${mine.id}`;
+  check("setMyTaskStatus: 내 업무는 바로 반영(고친 사람 = 나)", st.http === 200 && after.status === "in_progress" && after.edited_by === A, st.text.slice(0, 120));
+  const [lg] = await sql`SELECT before, after, actor_user_id FROM change_log WHERE entity = 'task' AND entity_id = ${mine.id} ORDER BY id DESC LIMIT 1`;
+  check("setMyTaskStatus: change_log에 바꾸기 전·후·한 사람", lg?.before?.status === "planned" && lg?.after?.status === "in_progress" && lg.actor_user_id === A);
+  const undo = await fetch(`${BASE}/api/teams/${T}/revert`, { method: "POST", headers: { cookie: cookie(A), "content-type": "application/json" }, body: JSON.stringify({ entity: "task", id: mine.id }) });
+  const [back] = await sql`SELECT status FROM tasks WHERE id = ${mine.id}`;
+  check("되돌리기 → 원래 상태(planned)", undo.status === 200 && back.status === "planned");
+  check("setMyTaskStatus: 다른 사람 업무는 거부", (await tool(A, T, "setMyTaskStatus", { taskId: teamTask.id, status: "done" })).http === 400);
+  const [still2] = await sql`SELECT status FROM tasks WHERE id = ${teamTask.id}`;
+  check("다른 사람 업무 상태는 그대로", still2.status === "in_progress");
+  const rq = await tool(A, T, "requestStatusCheck", { taskId: teamTask.id, note: "끝났는지 궁금해요" });
+  const [nq] = await sql`SELECT count(*)::int AS n FROM nudges WHERE recipient_user_id = ${B} AND kind = 'status_check'`;
+  check("requestStatusCheck: 담당자에게 확인 요청만(status_check 1개)", rq.http === 200 && nq.n === 1);
+  await tool(A, T, "requestStatusCheck", { taskId: teamTask.id });
+  const [nq2] = await sql`SELECT count(*)::int AS n FROM nudges WHERE recipient_user_id = ${B} AND kind = 'status_check'`;
+  check("같은 날 같은 업무 확인 요청은 한 번만", nq2.n === 1);
+  check("requestStatusCheck: 내 업무면 거부(바로 바꾸면 됨)", (await tool(A, T, "requestStatusCheck", { taskId: mine.id })).http === 400);
   const rm = await tool(A, T, "createMyReminder", { taskId: mine.id, when: kst(1) });
   const [n] = await sql`SELECT recipient_user_id, kind FROM nudges WHERE id = ${rm.data.reminderId}`;
   check("createMyReminder: 나에게만(self_reminder)", n?.recipient_user_id === A && n.kind === "self_reminder");

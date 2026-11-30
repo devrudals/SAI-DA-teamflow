@@ -124,7 +124,7 @@ export async function handleUploadFile(teamId: string, userId: string, file: For
   if (parsed.messages.length === 0) return notSaved("저장할 메시지가 없어요. 내보낸 파일이 맞는지 확인해 주세요.");
   const same = await findSameFile(teamId, parsed.fileHash);
   if (same) {
-    return { ...notSaved(same.reverted ? "이미 건넨 파일이고, 정리 결과를 되돌렸어요. 다시 정리하려면 [다시 정리하기]를 눌러 주세요." : "이미 건넨 파일이에요. 새로 정리할 내용이 없어요."), duplicateFile: same } as UploadOutcome;
+    return { ...notSaved(same.reverted ? "이미 건넨 파일이고, 정리 결과를 되돌렸어요. 같은 내용을 다시 정리하면 같은 결과가 나와서 다시 정리하지 않아요." : "이미 건넨 파일이에요. 새로 정리할 내용이 없어요."), duplicateFile: same } as UploadOutcome;
   }
   return { saved: true, counts: await saveUpload(teamId, userId, parsed), failures };
 }

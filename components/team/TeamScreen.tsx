@@ -24,7 +24,7 @@ export function TeamScreen() {
         <>
           {mine.teams.length > 1 && <TeamPicker teams={mine.teams} teamId={mine.teamId} onChange={mine.setTeamId} />}
           {failed ? <ErrorCard onRetry={reload} /> : !board || !today ? <LoadingCard /> : (
-            <TeamPanel board={board} today={today} standalone>
+            <TeamPanel board={board} today={today} standalone onChanged={reload}>
               {board.myRole === "leader" && (demo ? <div className="btn-row"><DemoLockedButton className="btn btn-ghost btn-sm">팀 공지 올리기</DemoLockedButton></div> : <NoticeForm teamId={board.teamId} onPosted={reload} />)}
             </TeamPanel>
           )}

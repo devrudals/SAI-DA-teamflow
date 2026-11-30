@@ -23,7 +23,10 @@ export async function getSessionUser(req: NextRequest): Promise<SessionUser | nu
 function assertSameOrigin(req: NextRequest) {
   if (req.method === "GET" || req.method === "HEAD") return;
   const origin = req.headers.get("origin");
-  if (origin && origin !== new URL(getAppBaseUrl()).origin) {
+  const app = new URL(getAppBaseUrl());
+  // 개발(next dev)에서만: 같은 기기의 127.0.0.1(같은 포트)은 localhost와 같은 화면으로 본다(점검 때 localhost 로그인 쿠키를 건드리지 않으려고)
+  const loopback = process.env.NODE_ENV === "development" && app.hostname === "localhost" && origin === `${app.protocol}//127.0.0.1:${app.port || "80"}`;
+  if (origin && origin !== app.origin && !loopback) {
     throw new ApiError(403, "이 요청은 사이:다 화면에서만 보낼 수 있어요.");
   }
 }

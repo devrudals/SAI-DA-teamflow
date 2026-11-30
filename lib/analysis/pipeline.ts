@@ -77,7 +77,7 @@ export async function progressOf(uploadId: string): Promise<Progress> {
 export async function planUpload(uploadId: string): Promise<Progress> {
   const sql = db();
   const u = await uploadRow(uploadId);
-  if (u.reverted_at) throw new ApiError(409, "되돌린 파일이에요. 다시 정리하려면 [다시 정리하기]를 눌러 주세요.");
+  if (u.reverted_at) throw new ApiError(409, "되돌린 파일이에요. 같은 내용을 다시 정리하지 않아요.");
   const consent = await analysisConsent(u.team_id);
   if (!consent.allConsented) throw new ApiError(409, `팀원 모두가 대화 분석에 동의해야 정리할 수 있어요. (${consent.consented}/${consent.total}명 동의)`);
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM upload_batches WHERE upload_id = ${uploadId}`;

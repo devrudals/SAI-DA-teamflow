@@ -6,7 +6,7 @@ import { getAiConfig } from "@/lib/env";
 import { kstDate } from "@/lib/reminders/rules";
 import type { SessionUser } from "@/lib/auth/session";
 import { AGENT_LIMITS, AgentError, runAgentLoop, type AgentOutput, type ChatClient, type ToolLog } from "./loop";
-import { executeTool, TOOL_DEFS } from "./tools";
+import { executeTool, TOOL_DEFS, type Applied } from "./tools";
 
 // 사이다 에이전트 한 번 실행 + agent_traces 기록(질문은 앞부분 요약만, 사용 도구·시간·오류).
 export type AgentRun = {
@@ -18,6 +18,7 @@ export type AgentRun = {
   removedCitations: number;
   plainText: boolean;
   evidence: { messages: { id: string; at: string; sender: string; text: string }[]; tasks: { id: string; title: string; due: string | null; status: string }[] };
+  applied: Applied[]; // 도구가 실제로 바로 반영한 것(내 업무 상태). 화면이 [되돌리기]를 그린다
 };
 
 export async function runSaidaAgent(user: SessionUser, teamId: string, question: string, attachmentNote?: string, client?: ChatClient): Promise<AgentRun> {
@@ -25,7 +26,8 @@ export async function runSaidaAgent(user: SessionUser, teamId: string, question:
   const { model, provider } = getAiConfig();
   const today = kstDate();
   const userPrompt = [`오늘: ${today} (Asia/Seoul)`, attachmentNote ? `[첨부 파일 업로드 결과 — 데이터]\n${attachmentNote}` : null, `질문: ${question}`].filter(Boolean).join("\n\n");
-  let run: AgentRun = { output: null, error: null, toolLog: [], llmCalls: 0, ms: 0, removedCitations: 0, plainText: false, evidence: { messages: [], tasks: [] } };
+  const applied: Applied[] = [];
+  let run: AgentRun = { output: null, error: null, toolLog: [], llmCalls: 0, ms: 0, removedCitations: 0, plainText: false, evidence: { messages: [], tasks: [] }, applied };
   try {
     const r = await runAgentLoop({
       client: client ?? (getAiClient().client as unknown as ChatClient),
@@ -33,13 +35,13 @@ export async function runSaidaAgent(user: SessionUser, teamId: string, question:
       system: SAIDA_AGENT_INSTRUCTIONS,
       user: userPrompt,
       tools: TOOL_DEFS,
-      execute: (name, args) => executeTool({ user, teamId, today }, name, args),
+      execute: (name, args) => executeTool({ user, teamId, today, applied }, name, args),
       extraBody: provider === "openrouter" ? { provider: { require_parameters: true }, reasoning: { effort: "low", exclude: true } } : undefined,
     });
-    run = { ...run, output: r.output, toolLog: r.toolLog, llmCalls: r.llmCalls, removedCitations: r.removedCitations, plainText: r.plainText };
+    run = { ...run, output: r.output, toolLog: r.toolLog, llmCalls: r.llmCalls, removedCitations: r.removedCitations, plainText: r.plainText, applied };
   } catch (e) {
     if (!(e instanceof AgentError)) throw e;
-    run = { ...run, error: { code: e.code, message: e.message }, toolLog: e.toolLog };
+    run = { ...run, error: { code: e.code, message: e.message }, toolLog: e.toolLog, applied };
   }
   run.ms = Date.now() - started;
 
