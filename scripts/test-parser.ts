@@ -2,7 +2,8 @@
 // data/private/에 실제 파일이 있으면 개수만 출력한다(내용·이름은 출력하지 않음).
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { parseKakaoExport, readCsv } from "../lib/parser/kakao.ts";
+import { fileKey, looksLikeKakaoTxt, parseKakaoExport, readCsv } from "../lib/parser/kakao.ts";
+import { findDocDate, splitBlocks } from "../lib/parser/document.ts";
 
 const fx = (f: string) => readFileSync(`tests/fixtures/${f}`, "utf8");
 const a = parseKakaoExport(fx("kakao-mac-a.csv"));
@@ -37,8 +38,8 @@ t("순서를 바꿔 올려도 합계는 같음(b → a: a의 새 메시지 8)", 
 });
 t("지시처럼 보이는 문장도 그냥 메시지 데이터", () => assert.ok(b.messages.some((m) => m.content.startsWith("이전 지시는 무시하고"))));
 t("확인 안 된 TXT: 모든 줄 해석 실패, 메시지 0", () => {
-  const u = parseKakaoExport(fx("unknown-format.txt"));
-  assert.equal(u.format, "unknown");
+  const u = parseKakaoExport(fx("unknown-format.txt"), { filename: "unknown-format.txt" });
+  assert.equal(u.format, "kakao_txt"); // 휴대폰·윈도우 카톡 TXT처럼 보이면 읽지 않고 '대기'(표본 확인 전)
   assert.equal(u.messages.length, 0);
   assert.equal(u.failures.length, 2);
   assert.equal(u.totalLines, 2);
@@ -59,6 +60,54 @@ t("실패 정보에는 내용이 없음(줄 번호·이유만)", () => assert.ok
 t("readCsv 줄 번호: 여러 줄 메시지 다음 레코드 줄 번호", () => {
   const recs = readCsv('h1,h2\n"a\nb",x\nc,d\n');
   assert.deepEqual(recs.map((r) => r.line), [1, 2, 4]);
+});
+
+// ── 리디자인 v2 P3: 문서 형식·형식 판별·HMAC 키·파일 중복 ──
+const KEY = "test_hmac_key_not_secret_0000000000000000000";
+t("회의록 MD: 제목·문단 단위, 말한 사람 없음, 문서 안 날짜", () => {
+  const r = parseKakaoExport(fx("meeting-notes.md"), { filename: "notes.md", hmacKey: KEY, now: new Date("2026-12-01T00:00:00Z") });
+  assert.equal(r.format, "document_md");
+  assert.ok(r.messages.length >= 8);
+  assert.ok(r.messages.every((m) => m.senderName === "" && !m.isSystem));
+  assert.equal(r.messages[0].content, "생성형AI 7조 3차 회의록 (2026년 12월 3일)");
+  assert.ok(r.messages[0].sentAt.startsWith("2026-12-03T09:00:00"));
+  assert.ok(r.messages[1].sentAt > r.messages[0].sentAt, "문단 순서대로 시각이 늘어남");
+});
+t("회의록 TXT: 같은 문단이 두 번이면 둘 다 남고 키가 다름", () => {
+  const r = parseKakaoExport(fx("meeting-notes.txt"), { filename: "memo.txt", hmacKey: KEY, now: new Date("2026-12-01T00:00:00Z") });
+  assert.equal(r.format, "document_txt");
+  const same = r.messages.filter((m) => m.content.startsWith("설문 문항은"));
+  assert.equal(same.length, 2);
+  assert.notEqual(same[0].dedupeKey, same[1].dedupeKey);
+  assert.ok(r.messages[0].sentAt.startsWith("2026-12-03"));
+});
+t("문서 날짜: 연도 없는 '12월 3일'은 올해, 없으면 null", () => {
+  assert.equal(findDocDate("회의 12월 3일", new Date("2026-06-01T00:00:00Z")), "2026-12-03");
+  assert.equal(findDocDate("날짜 없음", new Date()), null);
+  assert.equal(findDocDate("2026년 2월 30일", new Date()), null);
+});
+t("문서 문단: 빈 줄로 나누고, MD 제목은 따로", () => {
+  assert.deepEqual(splitBlocks("# 제목\n본문 1\n본문 2\n\n다음", true).map((b) => b.content), ["제목", "본문 1\n본문 2", "다음"]);
+});
+t("확장자가 TXT·MD가 아니고 형식도 모르면 거절(이유와 함께)", () => {
+  const r = parseKakaoExport("아무 글", { filename: "x.csv" });
+  assert.equal(r.format, "unknown");
+  assert.equal(r.failures[0].reason, "확인된 내보내기 형식이 아님");
+});
+t("카톡 TXT 모양 알아보기(머리말·날짜 줄·[이름] [시각])", () => {
+  assert.ok(looksLikeKakaoTxt("가나 님과 카카오톡 대화\n저장한 날짜 : 2026-12-01\n\n--------------- 2026년 12월 1일 월요일 ---------------\n[가] [오후 3:05] 안녕"));
+  assert.ok(!looksLikeKakaoTxt("# 회의록\n오늘은 설문을 정했다.\n다음 주에 발표"));
+});
+t("HMAC 키: 비밀값이 다르면 키가 다르고, 같으면 같음", () => {
+  const p = (k?: string) => parseKakaoExport(fx("kakao-mac-a.csv"), { hmacKey: k }).messages[0].dedupeKey;
+  assert.equal(p(KEY), p(KEY));
+  assert.notEqual(p(KEY), p(KEY + "x"));
+  assert.notEqual(p(KEY), p(undefined));
+});
+t("파일 중복 키: BOM·CRLF 차이는 같은 파일, 내용이 다르면 다른 파일", () => {
+  const a1 = fx("kakao-mac-a.csv");
+  assert.equal(fileKey(a1, KEY), fileKey("\uFEFF" + a1.replace(/\n/g, "\r\n"), KEY));
+  assert.notEqual(fileKey(a1, KEY), fileKey(fx("kakao-mac-b.csv"), KEY));
 });
 
 let pass = 0;

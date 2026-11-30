@@ -59,8 +59,13 @@ try {
   check("동의 전에는 분석 불가 표시", rA.body.data?.analysisAllowed === false);
   check("해석 실패 정보는 줄 번호·이유만", JSON.stringify(rA.body.data?.failures) === JSON.stringify([{ line: 10, reason: "날짜 없음" }]));
   const rB = await up("b 올리기(겹침): 15/7/6/2", "kakao-mac-b.csv", "15/7/6/2");
-  await up("b 다시: 15/0/13/2", "kakao-mac-b.csv", "15/0/13/2");
-  await up("a 다시: 15/0/14/1", "kakao-mac-a.csv", "15/0/14/1");
+  // 리디자인 v2: 같은 파일을 다시 건네면 파일 중복(409, 새 업로드 없음). 줄바꿈·BOM만 다른 것도 같은 파일
+  const againB = await api("POST", `/api/teams/${teamId}/uploads`, ME, form("kakao-mac-b.csv", fx("kakao-mac-b.csv")));
+  check("b 다시 → 409 이미 건넨 파일", againB.http === 409 && !!(againB.body.data as { duplicateFile?: unknown })?.duplicateFile, `${againB.http}`);
+  const crlfA = await api("POST", `/api/teams/${teamId}/uploads`, ME, form("kakao-mac-a.csv", new TextDecoder().decode(fx("kakao-mac-a.csv")).replace(/\n/g, "\r\n")));
+  check("a를 CRLF로 바꿔 다시 → 409(같은 파일)", crlfA.http === 409, `${crlfA.http}`);
+  const [{ mk }] = await sql`SELECT count(*)::int AS mk FROM chat_messages WHERE team_id = ${teamId} AND dedupe_key ~ '^[0-9a-f]{64}$'`;
+  check("중복 키는 HMAC(64자리 16진수)", mk === 21, `${mk}`);
   const [{ n }] = await sql`SELECT count(*)::int AS n FROM chat_messages WHERE team_id = ${teamId}`;
   check("팀 메시지 총 21개(14 + 7)", n === 21, `${n}`);
   const [{ s }] = await sql`SELECT count(*)::int AS s FROM chat_messages WHERE team_id = ${teamId} AND content = 'ㅋㅋ'`;
@@ -69,7 +74,7 @@ try {
   // 거부 사례 — 저장되지 않아야 함
   const [{ u0 }] = await sql`SELECT count(*)::int AS u0 FROM uploads WHERE team_id = ${teamId}`;
   const unk = await api("POST", `/api/teams/${teamId}/uploads`, ME, form("unknown-format.txt", fx("unknown-format.txt")));
-  check("확인 안 된 TXT → 422, 해석 실패 2", unk.http === 422 && unk.body.data?.parseFailures === 2, `${unk.http} ${unk.body.message.slice(0, 30)}`);
+  check("휴대폰·윈도우 카톡 TXT → 422(표본 확인 전 대기), 해석 실패 2", unk.http === 422 && unk.body.data?.parseFailures === 2 && unk.body.message.includes("휴대폰·윈도우"), `${unk.http} ${unk.body.message.slice(0, 30)}`);
   check("빈 파일 → 400", (await api("POST", `/api/teams/${teamId}/uploads`, ME, form("a.csv", ""))).http === 400);
   check("PDF → 415", (await api("POST", `/api/teams/${teamId}/uploads`, ME, form("a.pdf", "x"))).http === 415);
   check("UTF-8 아님 → 400", (await api("POST", `/api/teams/${teamId}/uploads`, ME, form("a.csv", new Uint8Array([0xff, 0xfe, 0x41, 0x00])))).http === 400);

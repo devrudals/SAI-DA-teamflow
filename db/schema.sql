@@ -272,3 +272,131 @@ ALTER TABLE letters ALTER COLUMN original_enc DROP NOT NULL;
 -- 리디자인 v2 P2(브리핑): 팀원별 마지막 방문 시각. 본인 브리핑("지난번 이후 바뀐 것 N개")과 바뀐 곳 강조에만 쓰고,
 -- 다른 사람에게는 어떤 화면·API로도 보여 주지 않는다(접속 기록으로 쓰지 않음).
 ALTER TABLE team_members ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+
+-- ── 리디자인 v2 P3: 파일 건네기 → 분석 → 자동 반영(설계 §5, PROGRESS.md 체크포인트 4) ──
+-- 원칙 변경: 대화에 근거가 있는 정리는 'AI 정리' 표시와 근거를 달아 자동 반영하고 언제든 고치거나 되돌릴 수 있다.
+-- 되돌리기는 행을 지우지 않고 reverted_at을 찍어 숨긴다(되돌리기를 다시 되돌릴 수 있게).
+
+-- 업로드: 파일 중복(file_hash = 정규화한 파일 전체의 HMAC), 실제 처리 단계, 가린 정보 수, 파일 단위 되돌리기
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS file_hash text;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS stage text NOT NULL DEFAULT 'saved' CHECK (stage IN ('saved', 'grouping', 'organizing', 'done', 'partial', 'failed'));
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS masked_count integer NOT NULL DEFAULT 0 CHECK (masked_count >= 0);
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS reverted_at timestamptz;
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS reverted_by uuid REFERENCES users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS uploads_team_hash_idx ON uploads (team_id, file_hash);
+
+-- 분석 묶음: 검증을 통과한 묶음만 반영하고, 실패한 묶음은 이유와 함께 남겨 [다시 시도]
+CREATE TABLE IF NOT EXISTS upload_batches (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  upload_id     uuid NOT NULL REFERENCES uploads(id) ON DELETE CASCADE,
+  team_id       uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  seq           integer NOT NULL CHECK (seq >= 1),
+  status        text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'ok', 'failed')),
+  message_ids   uuid[] NOT NULL CHECK (cardinality(message_ids) >= 1),
+  attempts      integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  error_code    text,
+  error_reason  text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  finished_at   timestamptz,
+  UNIQUE (upload_id, seq)
+);
+
+-- 메시지 본문은 민감 정보를 가린 글로 저장한다(원문은 저장하지 않음). dedupe_key는 원문의 HMAC.
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS masked_count smallint NOT NULL DEFAULT 0 CHECK (masked_count >= 0);
+
+-- 주제(노선도의 한 줄)
+CREATE TABLE IF NOT EXISTS topics (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id      uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  title        text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 80),
+  origin       text NOT NULL DEFAULT 'ai' CHECK (origin IN ('ai', 'human')),
+  upload_id    uuid REFERENCES uploads(id) ON DELETE SET NULL,
+  created_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  edited_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+  edited_at    timestamptz,
+  merged_into  uuid REFERENCES topics(id) ON DELETE SET NULL,
+  reverted_at  timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS topics_team_idx ON topics (team_id, created_at);
+
+-- 논의 흐름(●). 주제가 없으면 '주제 없이 정리된 항목'
+CREATE TABLE IF NOT EXISTS topic_notes (
+  id                    uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id               uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  topic_id              uuid REFERENCES topics(id) ON DELETE CASCADE,
+  content               text NOT NULL CHECK (char_length(content) BETWEEN 1 AND 300),
+  evidence_message_ids  uuid[] NOT NULL DEFAULT '{}',
+  origin                text NOT NULL DEFAULT 'ai' CHECK (origin IN ('ai', 'human')),
+  upload_id             uuid REFERENCES uploads(id) ON DELETE SET NULL,
+  edited_by             uuid REFERENCES users(id) ON DELETE SET NULL,
+  edited_at             timestamptz,
+  reverted_at           timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS topic_notes_team_idx ON topic_notes (team_id, topic_id);
+
+-- 업무: 주제, 만든 쪽, 정한 사람(대화·질문 답·본인), 고친 사람, 완료 근거, 되돌림
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS topic_id uuid REFERENCES topics(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS upload_id uuid REFERENCES uploads(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'human' CHECK (origin IN ('ai', 'human'));
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_via text CHECK (assigned_via IN ('chat', 'answer', 'self'));
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS edited_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS done_evidence_message_ids uuid[] NOT NULL DEFAULT '{}';
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS reverted_at timestamptz;
+
+-- 결정·쟁점: 주제, 만든 쪽, 고친 사람, 바뀐 결정(supersedes_id), 되돌림
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS topic_id uuid REFERENCES topics(id) ON DELETE SET NULL;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS upload_id uuid REFERENCES uploads(id) ON DELETE SET NULL;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'human' CHECK (origin IN ('ai', 'human'));
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS edited_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS edited_at timestamptz;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS supersedes_id uuid REFERENCES decisions(id) ON DELETE SET NULL;
+ALTER TABLE decisions ADD COLUMN IF NOT EXISTS reverted_at timestamptz;
+
+-- 확인 필요: 담당·마감이 없거나 서로 다르거나, 완료가 애매한 것. 업로드 1건당 5개까지 대화에서 묻는다
+CREATE TABLE IF NOT EXISTS clarifications (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id      uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  upload_id    uuid REFERENCES uploads(id) ON DELETE SET NULL,
+  task_id      uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  field        text NOT NULL CHECK (field IN ('assignee', 'due', 'done')),
+  reason       text NOT NULL CHECK (reason IN ('missing', 'conflict', 'unknown_name', 'vague_done')),
+  options      jsonb NOT NULL DEFAULT '[]',
+  ask_in_chat  boolean NOT NULL DEFAULT false,
+  status       text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'dismissed')),
+  answer       jsonb,
+  answered_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  answered_at  timestamptz,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  CHECK (status = 'open' OR answered_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS clarifications_team_idx ON clarifications (team_id, status);
+
+-- 모든 변경 기록(되돌리기의 근거). actor_user_id가 비면 AI(자동 반영)
+CREATE TABLE IF NOT EXISTS change_log (
+  id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  team_id        uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  entity         text NOT NULL CHECK (entity IN ('topic', 'topic_note', 'task', 'decision', 'upload', 'clarification')),
+  entity_id      uuid NOT NULL,
+  action         text NOT NULL CHECK (action IN ('create', 'update', 'revert', 'revert_upload', 'answer', 'merge', 'move')),
+  before         jsonb,
+  after          jsonb,
+  actor_user_id  uuid REFERENCES users(id) ON DELETE SET NULL,
+  upload_id      uuid REFERENCES uploads(id) ON DELETE SET NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS change_log_entity_idx ON change_log (entity, entity_id, id DESC);
+CREATE INDEX IF NOT EXISTS change_log_team_idx ON change_log (team_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS change_log_upload_idx ON change_log (upload_id);
+
+-- 개인 요청 종류 넓히기(CLAUDE.md 안전장치 예외 2: 이 제약 교체 1건만, 한 트랜잭션 안에서. 데이터는 지워지지 않음)
+--   assignment = 다른 사람이 내 담당·마감을 정함, decision_changed = 결정이 바뀜(P4), status_check = 내 업무 상태 확인 요청
+ALTER TABLE nudges DROP CONSTRAINT IF EXISTS nudges_kind_check;
+ALTER TABLE nudges ADD CONSTRAINT nudges_kind_check CHECK (kind IN ('opinion_request', 'deadline_reminder', 'self_reminder', 'assignment', 'decision_changed', 'status_check'));
+
+-- 예전 승인 흐름으로 들어온 업무·결정(추출 후보에서 온 것)은 AI가 정리한 것으로 표시한다(사람이 고친 것은 그대로)
+UPDATE tasks SET origin = 'ai' WHERE source_extraction_id IS NOT NULL AND origin = 'human' AND edited_by IS NULL;
+UPDATE decisions SET origin = 'ai' WHERE source_extraction_id IS NOT NULL AND origin = 'human' AND edited_by IS NULL;

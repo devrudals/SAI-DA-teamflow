@@ -56,12 +56,12 @@ export type Clarification = {
   uploadId: string | null;
   taskId: string;
   taskTitle: string;
-  field: "assignee" | "due";
-  reason: "missing" | "conflict" | "unknown_name";
+  field: "assignee" | "due" | "done";
+  reason: "missing" | "conflict" | "unknown_name" | "vague_done";
   options: { value: string; label: string }[]; // 팀원 칩(userId) 또는 대화에 나온 마감 후보(YYYY-MM-DD)
   evidence: EvidenceMsg[];
   askInChat: boolean;
-  status: "open" | "answered";
+  status: "open" | "answered" | "dismissed";
   answeredBy: PersonRef | null;
   answeredAt: string | null;
 };

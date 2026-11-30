@@ -14,10 +14,13 @@ export async function loadBrief(teamId: string, userId: string): Promise<Brief> 
       AND due = (now() AT TIME ZONE 'Asia/Seoul')::date`;
   let changed = 0;
   if (lastSeen) {
-    // 지난번 이후 팀 현황에서 새로 생기거나 바뀐 것(업무·결정·공지). 바뀐 기록(change_log)이 있으면 그걸 센다.
+    // 지난번 이후 팀 현황에서 새로 생기거나 바뀐 것: 바뀐 기록(change_log)의 서로 다른 항목 수(내가 한 변경은 뺌) + 팀 공지.
+    // 바뀐 기록이 생기기 전(예전 승인 흐름)의 업무·결정도 센다.
     const [c] = await sql`
-      SELECT (SELECT count(*) FROM tasks WHERE team_id = ${teamId} AND greatest(created_at, updated_at) > ${lastSeen})
-           + (SELECT count(*) FROM decisions WHERE team_id = ${teamId} AND created_at > ${lastSeen})
+      SELECT (SELECT count(DISTINCT (entity, entity_id)) FROM change_log
+                WHERE team_id = ${teamId} AND created_at > ${lastSeen} AND entity <> 'clarification' AND actor_user_id IS DISTINCT FROM ${userId}::uuid)
+           + (SELECT count(*) FROM tasks t WHERE t.team_id = ${teamId} AND t.reverted_at IS NULL AND greatest(t.created_at, t.updated_at) > ${lastSeen}
+                AND NOT EXISTS (SELECT 1 FROM change_log l WHERE l.entity = 'task' AND l.entity_id = t.id))
            + (SELECT count(*) FROM notices WHERE team_id = ${teamId} AND created_at > ${lastSeen}) AS n`;
     changed = Number(c.n);
   }

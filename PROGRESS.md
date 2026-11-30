@@ -713,3 +713,7 @@ lib/kakao, lib/parser, lib/crypto, agents, tools, schemas, db, scripts, tests/fi
 
 **휴대폰·윈도우 카톡 TXT 표본 요청**: 마지막 보고에 목록(파서는 '대기')
 
+### 체크포인트 5(진행 중 — 사용 한도로 여기서 멈춤, 2026-12-01)
+**끝난 것(서버·데이터)**: 백업(`scripts/backup-db.ts` → data/private/backup/, 행 수 검증), 스키마(upload_batches·topics·topic_notes·clarifications·change_log, tasks·decisions·uploads 열 추가, nudges 종류 제약 교체 1건), 민감 정보 가리기(`lib/privacy/mask.ts`, test:privacy 7/7), HMAC 중복 키·파일 중복(409)·회의록 MD/TXT 형식·카톡 TXT는 '대기'로 거절(test:parser 29/29), 자동 반영 계획(`lib/analysis/apply.ts`, '해결됨' 서버 검증·반례 5종·확인 필요 5개 상한, test:apply 16/16), 묶음별 정리(`lib/analysis/pipeline.ts`: plan·batch·retry·진행 조회), 항목·파일 되돌리기(`lib/board/revert.ts`), 확인 필요 답하기(`lib/board/clarify.ts`), API(`/api/uploads/[id]/plan|batch|retry|revert`, `/api/teams/[id]/revert`, `/api/clarifications/[id]/answer`, 개발용 `/api/dev/batch`), 팀 현황이 새 표를 읽음, 브리핑이 change_log 기준. 새 통합 점검 `npm run check:pipeline` 38/38, check:upload 29/29·analysis 23/23·api 53/53·db 47/47 등 통과
+**남은 것**: ① 사이다 화면의 끌어놓기 → 단계 표시 → 자동 정리 → 확인 필요 질문 칩 → 되돌리기 화면(지금은 예전 UploadFlow), 오른쪽 현황 바뀐 칸 강조·분석 모션 연결 ② 말로 내 업무 상태 바꾸기(에이전트 도구 setMyTaskStatus·status_check) ③ 기존 데이터 이전 스크립트(백업은 끝남, 이전은 아직 안 함 — DB 데이터 그대로) ④ 실제 AI 분석 1회 ⑤ 휴대폰·윈도우 TXT(표본 대기) ⑥ push
+

@@ -1,7 +1,7 @@
 // DB 점검: 연결 → 테이블·컬럼 → 제약 조건 테스트(하나의 트랜잭션 안에서 하고 마지막에 ROLLBACK, 데이터가 남지 않음).
 // 인증 정보는 출력하지 않는다. 사용법: npm run db:check
 import { Pool, neonConfig } from "@neondatabase/serverless";
-import { EXPECTED_TABLES, READ_COLUMN_PATTERN, databaseUrl, safeError } from "./db-common.ts";
+import { EXPECTED_TABLES, READ_COLUMN_ALLOWED, READ_COLUMN_PATTERN, databaseUrl, safeError } from "./db-common.ts";
 
 neonConfig.webSocketConstructor = WebSocket; // Node 26 내장 WebSocket
 
@@ -51,13 +51,14 @@ try {
     "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1)",
     [EXPECTED_TABLES],
   );
-  const readCols = cols.filter((c) => READ_COLUMN_PATTERN.test(c.column_name as string)).map((c) => `${c.table_name}.${c.column_name}`);
+  const readCols = cols.filter((c) => READ_COLUMN_PATTERN.test(c.column_name as string)).map((c) => `${c.table_name}.${c.column_name}`).filter((c) => !READ_COLUMN_ALLOWED.has(c));
   check("읽음 기록 컬럼 없음(전체 테이블)", readCols.length === 0, readCols.join(", ") || undefined);
   const letterCols = cols.filter((c) => c.table_name === "letters").map((c) => c.column_name as string);
   check("letters 원문은 암호화 컬럼만(original_enc)", letterCols.includes("original_enc") && !letterCols.includes("original"));
   const tokenCols = cols.filter((c) => c.table_name === "kakao_tokens").map((c) => c.column_name as string);
   check("kakao_tokens 토큰은 암호화 컬럼만", tokenCols.includes("access_token_enc") && tokenCols.includes("refresh_token_enc") && !tokenCols.some((c) => /^(access|refresh)_token$/.test(c)));
-  check("uploads에 원본 파일 컬럼 없음", !cols.some((c) => c.table_name === "uploads" && /content|file|raw|body/.test(c.column_name as string)));
+  // file_hash는 파일 전체의 HMAC(되돌릴 수 없는 값)이라 원본이 아님
+  check("uploads에 원본 파일 컬럼 없음", !cols.some((c) => c.table_name === "uploads" && /content|file|raw|body/.test(c.column_name as string) && !/_hash$/.test(c.column_name as string)));
 
   const before = await counts();
 

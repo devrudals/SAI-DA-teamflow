@@ -1,0 +1,33 @@
+{
+  "_note": "리디자인 v2 P3 점검용 예시 응답(직접 쓴 것, 실제 AI 응답 아님). kakao-mac-a.csv 한 묶음(m1~m14). 일부러 애매한 완료(m13)와 호칭 담당자(하늘님)를 섞음",
+  "segments": [
+    {
+      "segmentId": "s1",
+      "topics": [
+        { "key": "k1", "title": "서비스 이름", "summary": "주제와 서비스 이름을 사이다로 정함", "evidence": ["m3", "m4"] },
+        { "key": "k2", "title": "설문 준비", "summary": "설문 초안과 흐름 파트를 나눠 맡음", "evidence": ["m5", "m7"] }
+      ],
+      "issues": [],
+      "decisions": [{ "topicKey": "k1", "content": "서비스 이름은 사이다", "evidence": ["m4"] }],
+      "undecided": [],
+      "tasks": [
+        { "topicKey": "k2", "title": "설문 문항 초안", "assigneeName": "김하늘", "dueText": "일요일까지", "dueDate": "2026-11-30", "status": "planned", "evidence": ["m5"] },
+        { "topicKey": "k2", "title": "흐름 파트", "assigneeName": "김하늘", "dueText": "다음 주 수요일까지", "dueDate": "2026-12-02", "status": "planned", "evidence": ["m7"] },
+        { "title": "유사 서비스 조사", "assigneeName": "이도윤", "dueText": "토요일까지", "dueDate": "2026-11-28", "status": "planned", "evidence": ["m8"] }
+      ],
+      "changes": []
+    },
+    {
+      "segmentId": "s2",
+      "topics": [],
+      "issues": [{ "summary": "발표를 한 명이 할지 둘이 나눌지", "evidence": ["m14"] }],
+      "decisions": [],
+      "undecided": [{ "content": "설문 배포 채널", "evidence": ["m12"] }],
+      "tasks": [
+        { "title": "참고문헌 정리", "assigneeName": null, "dueText": "12월 5일", "dueDate": "2026-12-05", "status": "planned", "evidence": ["m9"] },
+        { "title": "설문 초안 공유", "assigneeName": "김하늘", "dueText": null, "dueDate": null, "status": "done", "doneEvidence": ["m13"], "evidence": ["m13"] }
+      ],
+      "changes": []
+    }
+  ]
+}

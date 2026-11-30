@@ -1,4 +1,4 @@
-// 8단계 승인 흐름 통합 점검(실제 AI 호출 없음): 동의 확인, 후보 목록·근거, 승인 전 대시보드 미반영, 권한, 수정·거절·변경 제안.
+// 8단계 승인 흐름 통합 점검(실제 AI 호출 없음, 예전 승인 대기 후보 API — 리디자인 v2 이후에도 이전 데이터용으로 남김): 동의 확인, 후보 목록·근거, 승인 전 대시보드 미반영, 권한, 수정·거절·변경 제안.
 // 사용법: npm run dev 를 켠 뒤 `npm run check:analysis`. 테스트 사용자 3명·팀 1개를 만들고 끝나면 ID로 지운다.
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
@@ -40,7 +40,8 @@ try {
   check("팀원 전원 동의 전 분석 → 409", a1.http === 409, a1.body.message);
   await sql`UPDATE team_members SET consented_at = now() WHERE team_id = ${T}`;
   const a2 = await api("POST", `/api/uploads/${up.id}/analyze`, cookie(L));
-  check("동의 후 새 메시지 없음 → 200, AI 안 부름", a2.http === 200 && (a2.body.data as { requests?: number })?.requests === 0, a2.body.message);
+  // 리디자인 v2: 분석은 묶음별 자동 반영으로 바뀜(scripts/check-pipeline.ts). 새 메시지가 없으면 묶음 0개(AI 안 부름)
+  check("동의 후 새 메시지 없음 → 200, 묶음 0개(AI 안 부름)", a2.http === 200 && (a2.body.data as { total?: number })?.total === 0, a2.body.message);
   check("외부인 분석 요청 → 403", (await api("POST", `/api/uploads/${up.id}/analyze`, cookie(O))).http === 403);
 
   // 목록·근거

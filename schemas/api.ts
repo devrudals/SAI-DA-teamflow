@@ -136,3 +136,12 @@ export const AgentChatBody = z.object({
   teamId: IdSchema,
   message: z.string().trim().min(1, "메시지를 입력해 주세요.").max(1000, "1,000자까지 보낼 수 있어요."),
 });
+
+// 리디자인 v2 P3: 항목 되돌리기, 확인 필요 답하기
+export const RevertBody = z.object({ entity: z.enum(["topic", "topic_note", "task", "decision", "clarification"]), id: IdSchema });
+export const AnswerBody = z.object({
+  assigneeUserId: IdSchema.optional(),
+  due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  done: z.boolean().optional(),
+  unknown: z.literal(true).optional(),
+}).refine((a) => [a.assigneeUserId, a.due, a.done, a.unknown].filter((x) => x !== undefined).length === 1, { message: "답을 하나만 골라 주세요." });

@@ -8,7 +8,7 @@ import { analysisConsent, chatNamesForTeam, handleUploadFile, MAX_UPLOAD_BYTES }
 import { IdParams } from "@/schemas/api";
 
 // POST /api/teams/[id]/uploads — 카톡 '대화 내보내기' 파일 올리기(multipart/form-data, 필드 이름 file). 팀원 누구나.
-// 원본 파일은 저장하지 않고 파싱 결과만 저장한다. 팀원 전원이 분석에 동의하지 않았어도 저장은 하고, 분석(8단계)만 막는다.
+// 원본 파일은 저장하지 않고 파싱 결과만(민감 정보를 가린 글로) 저장한다. 같은 파일이면 409(새 업로드 없음). 팀원 전원이 분석에 동의하지 않았어도 저장은 하고, 분석(8단계)만 막는다.
 export const POST = handle(async (req: NextRequest, ctx: RouteContext<"/api/teams/[id]/uploads">) => {
   const user = await requireUser(req);
   const { id } = parseParams(await ctx.params, IdParams);
@@ -23,13 +23,14 @@ export const POST = handle(async (req: NextRequest, ctx: RouteContext<"/api/team
   }
   const out = await handleUploadFile(id, user.id, file);
   if (!out.saved) {
-    return fail(422, out.reason, { format: out.format, totalLines: out.totalLines, newMessages: 0, duplicates: 0, parseFailures: out.parseFailures, failures: out.failures });
+    const dup = "duplicateFile" in out ? out.duplicateFile : null;
+    return fail(dup ? 409 : 422, out.reason, { format: out.format, totalLines: out.totalLines, newMessages: 0, duplicates: 0, parseFailures: out.parseFailures, failures: out.failures, duplicateFile: dup });
   }
   const c = out.counts;
   const consent = await analysisConsent(id);
   return ok(
     { ...c, failures: out.failures, chatNames: await chatNamesForTeam(id), analysisAllowed: consent.allConsented, consent },
-    `전체 ${c.totalLines}줄 / 새 메시지 ${c.newMessages} / 중복 ${c.duplicates} / 해석 실패 ${c.parseFailures}`,
+    `전체 ${c.totalLines}줄 / 새 메시지 ${c.newMessages} / 중복 ${c.duplicates} / 해석 실패 ${c.parseFailures} / 가린 정보 ${c.masked}`,
     201,
   );
 });

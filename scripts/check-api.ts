@@ -129,7 +129,7 @@ if (process.env.PROD === "1") {
     await call("동의 저장", "POST", `/api/teams/${T}/consent`, { cookie: ME, body: { consent: true } }, 200);
     await call("업로드 외부인", "POST", `/api/teams/${T}/uploads`, { cookie: OUT, form: fileForm("a.txt", "x") }, 403);
     await call("업로드 PDF", "POST", `/api/teams/${T}/uploads`, { cookie: ME, form: fileForm("a.pdf", "x") }, 415);
-    await call("업로드 확인 안 된 형식", "POST", `/api/teams/${T}/uploads`, { cookie: ME, form: fileForm("chat.txt", "대화") }, 422);
+    await call("업로드 확인 안 된 형식", "POST", `/api/teams/${T}/uploads`, { cookie: ME, form: fileForm("chat.csv", "대화") }, 422); // TXT·MD는 회의록·문서로 읽음(리디자인 v2)
     await call("팀 만들기 검증 오류", "POST", "/api/teams", { cookie: ME, body: { name: "", startDate: "2026-11-01", endDate: "2026-12-01" } }, 400);
     await call("깨진 JSON", "POST", "/api/teams", { cookie: ME, body: "{name:" }, 400);
     await call("JSON 아님", "POST", "/api/teams", { cookie: ME, raw: "name=x" }, 415);

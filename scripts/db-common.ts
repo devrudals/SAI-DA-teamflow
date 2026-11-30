@@ -39,7 +39,10 @@ export function splitStatements(sqlText: string): string[] {
 export const EXPECTED_TABLES = [
   "users", "kakao_tokens", "teams", "team_members", "uploads", "chat_messages", "extractions",
   "tasks", "decisions", "proposals", "letters", "notices", "nudges", "notification_log", "agent_traces", "segment_docs",
+  "upload_batches", "topics", "topic_notes", "clarifications", "change_log",
 ];
 
 // 읽음 기록으로 보이는 컬럼 이름(어느 테이블에도 있으면 안 됨)
 export const READ_COLUMN_PATTERN = /(^|_)(read|seen|opened|viewed)(_|$)|읽음/i;
+// 사용자가 허락한 예외(읽음 기록이 아님): 본인 브리핑·바뀐 곳 강조에만 쓰는 마지막 방문 시각(다른 사람에게 보이지 않음)
+export const READ_COLUMN_ALLOWED = new Set(["team_members.last_seen_at"]);

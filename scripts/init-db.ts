@@ -8,8 +8,14 @@ const url = databaseUrl();
 const sql = neon(url);
 const statements = splitStatements(readFileSync("db/schema.sql", "utf8"));
 
-// 예외: 열의 NOT NULL만 푸는 문장(ALTER COLUMN x DROP NOT NULL)은 데이터를 지우지 않으므로 허용한다.
-const destructive = statements.filter((s) => /\b(DROP|TRUNCATE|DELETE\s+FROM)\b/i.test(s.replace(/ALTER\s+COLUMN\s+\w+\s+DROP\s+NOT\s+NULL/gi, "")));
+// 예외 1: 열의 NOT NULL만 푸는 문장(ALTER COLUMN x DROP NOT NULL)은 데이터를 지우지 않으므로 허용한다.
+// 예외 2(CLAUDE.md, 리디자인 R3/P3 사용자 허락): nudges 종류 CHECK 제약 교체 1건만. 같은 트랜잭션에서 바로 ADD CONSTRAINT로 다시 만든다.
+const ALLOWED_DROP = /^ALTER\s+TABLE\s+nudges\s+DROP\s+CONSTRAINT\s+IF\s+EXISTS\s+nudges_kind_check;?$/i;
+const destructive = statements.filter((s) => !ALLOWED_DROP.test(s.trim()) && /\b(DROP|TRUNCATE|DELETE\s+FROM)\b/i.test(s.replace(/ALTER\s+COLUMN\s+\w+\s+DROP\s+NOT\s+NULL/gi, "")));
+if (statements.filter((s) => ALLOWED_DROP.test(s.trim())).length > 1) {
+  console.error("nudges 제약 교체는 1건만 허용돼요.");
+  process.exit(1);
+}
 if (destructive.length) {
   console.error(`지우는 문장이 ${destructive.length}개 있어 실행하지 않아요. schema.sql을 확인해 주세요.`);
   process.exit(1);
