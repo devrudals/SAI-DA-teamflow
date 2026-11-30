@@ -1811,3 +1811,1023 @@ input[type="radio"] {
     overflow: visible;
   }
 }
+
+/* ── 리디자인 v2 비주얼(설계 §2) ──
+   지금은 data-skin="v2"가 붙은 화면(사이다 화면)에만 적용한다. P1 ③에서 모든 화면으로 넓힌다.
+   흐림(backdrop-filter) 레이어는 한 화면에 3개 이하: 노트북 = 상단 바 + 왼쪽 패널 + 오른쪽 패널, 휴대폰 = 상단 바 + 입력칸 + 하단 탭 바.
+   유리 위 유리(말풍선·카드)는 흐림 없이 반투명만 쓴다(2겹까지). 상자 왼쪽 색띠·회색 그림자 템플릿 카드는 쓰지 않는다. */
+:root {
+  --r-panel: 28px;
+  --r-card: 20px;
+  --r-field: 20px;
+  --r-pill: 999px;
+  --glass: rgb(255 255 255 / 58%);
+  --glass-2: rgb(255 255 255 / 72%);
+  --glass-solid: #f8fdf4;
+  --glass-blur: blur(22px) saturate(170%);
+  --glass-hi: inset 0 1px 0 rgb(255 255 255 / 95%);
+  --glass-shadow: 0 18px 48px -20px rgb(16 77 57 / 28%), 0 2px 6px -2px rgb(16 77 57 / 10%);
+  /* 스프링(설계 §2.6): 탭 표시·사이다 크기 변화가 같은 탄성으로 움직인다 */
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+  --spring-dur: 620ms;
+}
+
+body {
+  background: var(--soda-white);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 밝은 탄산 바탕: 크고 흐린 빛 3개 + 옅은 기포. 움직이지 않음. 모든 화면(로그인 포함) 공통 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 18% 22%, rgb(255 255 255 / 90%) 0 3px, transparent 4px),
+    radial-gradient(circle at 72% 14%, rgb(255 255 255 / 85%) 0 5px, transparent 6px),
+    radial-gradient(circle at 86% 64%, rgb(255 255 255 / 80%) 0 4px, transparent 5px),
+    radial-gradient(circle at 34% 78%, rgb(255 255 255 / 85%) 0 6px, transparent 7px),
+    radial-gradient(circle at 56% 46%, rgb(255 255 255 / 70%) 0 3px, transparent 4px),
+    radial-gradient(60vmax 46vmax at 8% 6%, rgb(189 244 59 / 42%), transparent 70%),
+    radial-gradient(54vmax 44vmax at 96% 30%, rgb(0 199 121 / 22%), transparent 70%),
+    radial-gradient(64vmax 50vmax at 40% 104%, rgb(206 244 190 / 75%), transparent 72%),
+    var(--soda-white);
+}
+
+.shell[data-skin="v2"] .glass,
+.shell[data-skin="v2"] .topbar,
+.shell[data-skin="v2"] .nav,
+.shell[data-skin="v2"] .talk,
+.shell[data-skin="v2"] .board-pane {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+  border: 0;
+}
+
+/* 상단 유리 바: 로고 · 3탭 세그먼트 · 프로필 */
+.shell[data-skin="v2"] {
+  position: relative;
+  isolation: isolate;
+}
+
+.shell[data-skin="v2"] .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  min-height: 60px;
+  padding: calc(8px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
+  box-shadow: var(--glass-hi), 0 8px 24px -18px rgb(16 77 57 / 30%);
+}
+
+.shell[data-skin="v2"] .profile-btn {
+  border: 0;
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi);
+}
+
+.shell[data-skin="v2"] .tab-title {
+  display: none;
+}
+
+/* 세그먼트·탭 표시: 활성 탭 뒤 라임 알약이 스프링으로 미끄러진다 */
+.shell[data-skin="v2"] .nav {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  isolation: isolate;
+}
+
+.shell[data-skin="v2"] .nav::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: var(--seg-pad);
+  bottom: var(--seg-pad);
+  left: var(--seg-pad);
+  width: calc((100% - 2 * var(--seg-pad)) / 3);
+  border-radius: var(--r-pill);
+  background: var(--soda-lime);
+  transform: translateX(calc(var(--i, 0) * 100%));
+  transition: transform var(--spring-dur) var(--spring);
+}
+
+.shell[data-skin="v2"] .nav[style*="--i: -1"]::before,
+.shell[data-skin="v2"] .nav[style*="--i:-1"]::before {
+  opacity: 0;
+}
+
+.shell[data-skin="v2"] .nav-item,
+.shell[data-skin="v2"] .nav-item.is-active {
+  background: none;
+  color: var(--deep-ink);
+}
+
+.shell[data-skin="v2"] .nav-item.is-active {
+  color: var(--deep-green);
+}
+
+.shell[data-skin="v2"] .nav-item.is-active::before {
+  display: none;
+}
+
+/* 휴대폰: 큰 제목 + 하단 유리 탭 바 */
+@media (max-width: 1079px) {
+  .shell[data-skin="v2"] {
+    padding-bottom: calc(var(--nav-h) + 24px + env(safe-area-inset-bottom));
+  }
+
+  .shell[data-skin="v2"] .brand {
+    display: none;
+  }
+
+  .shell[data-skin="v2"] .tab-title {
+    display: block;
+    font-size: 30px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    color: var(--deep-green);
+  }
+
+  .shell[data-skin="v2"] .nav {
+    --seg-pad: 6px;
+    position: fixed;
+    inset: auto max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    height: var(--nav-h);
+    padding: var(--seg-pad);
+    border-radius: var(--r-pill);
+  }
+
+  .shell[data-skin="v2"] .nav-item {
+    gap: 1px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .shell[data-skin="v2"] .content {
+    padding: 12px 16px 16px;
+  }
+}
+
+/* 노트북: 앱 셸 100dvh, 패널 안에서만 스크롤 */
+@media (min-width: 1080px) {
+  .shell[data-skin="v2"] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .shell[data-skin="v2"] .topbar {
+    padding-inline: 28px;
+  }
+
+  .shell[data-skin="v2"] .nav {
+    --seg-pad: 4px;
+    position: absolute;
+    top: calc(10px + env(safe-area-inset-top));
+    left: 50%;
+    z-index: 31;
+    width: 360px;
+    height: 40px;
+    padding: var(--seg-pad);
+    transform: translateX(-50%);
+    border-radius: var(--r-pill);
+    background: rgb(255 255 255 / 55%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: inset 0 0 0 1px rgb(16 77 57 / 8%);
+  }
+
+  .shell[data-skin="v2"] .nav-item {
+    padding: 0 12px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .shell[data-skin="v2"] .content {
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    padding: 20px 28px 24px;
+  }
+
+  .shell[data-skin="v2"] .content:has(.saida-layout) {
+    max-width: 1480px;
+  }
+
+  .shell[data-skin="v2"] .saida-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+    align-items: stretch;
+  }
+
+  .shell[data-skin="v2"] .saida-pane {
+    position: static;
+    min-height: 0;
+    display: flex;
+  }
+
+  .shell[data-skin="v2"] .talk {
+    flex: 1;
+    min-height: 0;
+    border-radius: var(--r-panel);
+    padding: 22px 24px 18px;
+  }
+
+  .shell[data-skin="v2"] .talk .chat-log {
+    flex: 1;
+    max-height: none;
+    min-height: 0;
+    overflow-y: auto;
+    margin-inline: -6px;
+    padding: 2px 6px;
+  }
+
+  .shell[data-skin="v2"] .board-pane {
+    min-height: 0;
+    overflow-y: auto;
+    border-radius: var(--r-panel);
+    overscroll-behavior: contain;
+  }
+
+  /* 팀 현황 안쪽 모양은 P1 ③에서 바꾼다. 여기서는 바깥 패널만 유리로 */
+  .shell[data-skin="v2"] .board-pane > .panel {
+    background: none;
+    border: 0;
+    box-shadow: none;
+    padding: 22px 22px 24px;
+  }
+}
+
+/* 사이다 무대(설계 §4.1): 대화가 비면 가운데 크게, 시작되면 위쪽 작은 아바타 */
+.shell[data-skin="v2"] .talk {
+  gap: 14px;
+}
+
+@media (max-width: 1079px) {
+  /* 휴대폰은 흐림 레이어를 상단 바·입력칸·탭 바에 쓰므로 대화 칸은 바탕 위에 바로 놓는다 */
+  .shell[data-skin="v2"] .talk {
+    padding: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+}
+
+.shell[data-skin="v2"] .talk-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shell[data-skin="v2"] .talk-hero.is-stage {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  padding: 10px 0 4px;
+}
+
+.shell[data-skin="v2"] .talk-hero.is-stage {
+  flex: 0 0 auto;
+}
+
+@media (min-width: 1080px) {
+  .shell[data-skin="v2"] .talk-hero.is-stage {
+    margin-top: clamp(0px, 6dvh, 56px);
+  }
+}
+
+.shell[data-skin="v2"] .hero-figure {
+  --size: 56px;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+}
+
+.shell[data-skin="v2"] .is-stage .hero-figure {
+  --size: 150px;
+}
+
+@media (min-width: 1080px) {
+  .shell[data-skin="v2"] .is-stage .hero-figure {
+    --size: 200px;
+  }
+}
+
+.shell[data-skin="v2"] .talk.is-ready .hero-figure {
+  transition: width var(--spring-dur) var(--spring), height var(--spring-dur) var(--spring);
+}
+
+.shell[data-skin="v2"] .hero-figure .saida {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 10px 14px rgb(16 77 57 / 18%));
+}
+
+/* 사이다 말풍선: 왼쪽 유리(흐림 없음, 2겹째) */
+.shell[data-skin="v2"] .bubble {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 6px 18px -12px rgb(16 77 57 / 30%);
+  padding: 12px 16px;
+  font-size: 15.5px;
+}
+
+.shell[data-skin="v2"] .is-stage .bubble {
+  flex: none;
+  max-width: min(440px, 100%);
+}
+
+.shell[data-skin="v2"] .bubble::before {
+  border: 0;
+  background: var(--glass-2);
+}
+
+.shell[data-skin="v2"] .is-stage .bubble::before {
+  left: 50%;
+  top: -6px;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+/* 빠른 버튼 3개 */
+.shell[data-skin="v2"] .quick {
+  justify-content: center;
+  gap: 8px;
+}
+
+.shell[data-skin="v2"] .chip-lg {
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), inset 0 0 0 1px rgb(16 77 57 / 10%);
+  color: var(--deep-green);
+}
+
+.shell[data-skin="v2"] .chip-lg:hover {
+  background: rgb(255 255 255 / 92%);
+}
+
+.shell[data-skin="v2"] .chip-lg[aria-expanded="true"] {
+  background: var(--soda-lime);
+  box-shadow: var(--glass-hi), inset 0 0 0 1.5px var(--deep-green);
+}
+
+.shell[data-skin="v2"] .chip-icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+
+/* 휴대폰 팀 현황 요약 카드(테두리 없는 유리 카드) */
+.shell[data-skin="v2"] .board-summary {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 6px 18px -12px rgb(16 77 57 / 30%);
+  padding: 12px 16px;
+}
+
+.shell[data-skin="v2"] .board-summary-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  align-items: baseline;
+}
+
+.shell[data-skin="v2"] .board-summary-text strong {
+  margin: 0;
+}
+
+.shell[data-skin="v2"] .num {
+  font-variant-numeric: tabular-nums;
+  font-weight: inherit;
+}
+
+.shell[data-skin="v2"] .give > .card {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi);
+}
+
+/* 말풍선: 사이다는 왼쪽 유리, 나는 오른쪽 Deep Green */
+.shell[data-skin="v2"] .chat-log {
+  gap: 10px;
+}
+
+.shell[data-skin="v2"] .chat-msg {
+  max-width: min(82%, 560px);
+  padding: 10px 14px;
+  border-radius: var(--r-card);
+  font-size: 14.5px;
+}
+
+.shell[data-skin="v2"] .chat-saida {
+  border: 0;
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 4px 14px -10px rgb(16 77 57 / 30%);
+  border-top-left-radius: 8px;
+}
+
+.shell[data-skin="v2"] .chat-user {
+  border-top-right-radius: 8px;
+}
+
+.shell[data-skin="v2"] .chat-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+/* 요청·리마인드·결과 카드: 테두리 없는 유리 카드(아이콘 + 제목 + 한 줄 + 시각) */
+.shell[data-skin="v2"] .chat-card {
+  align-self: flex-start;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 12px;
+  max-width: min(88%, 520px);
+  padding: 12px 16px 12px 12px;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 4px 14px -10px rgb(16 77 57 / 30%);
+}
+
+.shell[data-skin="v2"] .chat-card-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--soda-lime);
+  color: var(--deep-green);
+}
+
+.shell[data-skin="v2"] .chat-card-icon svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2;
+}
+
+.shell[data-skin="v2"] .chat-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.shell[data-skin="v2"] .chat-card-line {
+  font-size: 14px;
+  color: var(--deep-ink);
+}
+
+.shell[data-skin="v2"] .chat-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.shell[data-skin="v2"] .pill-mine {
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--sparkling-mint);
+  color: var(--deep-green);
+  font-weight: 600;
+}
+
+/* 입력칸: 아래에 떠 있는 알약 한 줄(첨부 · 입력 · 보내기) */
+.shell[data-skin="v2"] .chat-form {
+  gap: 6px;
+}
+
+.shell[data-skin="v2"] .chat-pill {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-height: 52px;
+  padding: 6px;
+  border-radius: 26px;
+  background: rgb(255 255 255 / 86%);
+  box-shadow: var(--glass-hi), inset 0 0 0 1px rgb(16 77 57 / 14%), 0 10px 28px -16px rgb(16 77 57 / 40%);
+}
+
+.shell[data-skin="v2"] .chat-pill:focus-within {
+  box-shadow: var(--glass-hi), inset 0 0 0 2px var(--deep-green), 0 10px 28px -16px rgb(16 77 57 / 40%);
+}
+
+.shell[data-skin="v2"] .chat-pill textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 132px;
+  padding: 9px 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  resize: none;
+  line-height: 1.5;
+  field-sizing: content;
+  outline: none;
+}
+
+.shell[data-skin="v2"] .chat-pill textarea:focus {
+  box-shadow: none;
+  border: 0;
+}
+
+.shell[data-skin="v2"] .pill-icon-btn,
+.shell[data-skin="v2"] .pill-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.shell[data-skin="v2"] .pill-icon-btn {
+  background: transparent;
+  color: var(--deep-green);
+}
+
+.shell[data-skin="v2"] .pill-icon-btn:hover,
+.shell[data-skin="v2"] .pill-icon-btn[aria-expanded="true"] {
+  background: var(--sparkling-mint);
+}
+
+.shell[data-skin="v2"] .pill-send {
+  background: var(--deep-green);
+  color: var(--on-primary);
+}
+
+.shell[data-skin="v2"] .pill-send:disabled {
+  background: #c9d8cf;
+  color: var(--deep-green);
+  cursor: default;
+}
+
+.shell[data-skin="v2"] .pill-icon-btn svg,
+.shell[data-skin="v2"] .pill-send svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.2;
+}
+
+.shell[data-skin="v2"] .chat-help {
+  padding-inline: 16px;
+  font-size: 12px;
+}
+
+@media (max-width: 1079px) {
+  /* 휴대폰: 입력칸이 하단 탭 바 위에 떠 있다(흐림 레이어 3번째) */
+  .shell[data-skin="v2"] .chat-form {
+    position: fixed;
+    inset: auto max(16px, env(safe-area-inset-right)) calc(var(--nav-h) + 18px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    z-index: 20;
+  }
+
+  /* 떠 있는 입력칸만큼 아래 여백 */
+  .shell[data-skin="v2"]:has(.chat-form) {
+    padding-bottom: calc(var(--nav-h) + 24px + 88px + env(safe-area-inset-bottom));
+  }
+
+  .shell[data-skin="v2"] .chat-pill {
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+  }
+
+  .shell[data-skin="v2"] .chat-help {
+    padding-inline: 12px;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+}
+
+/* 흐림을 못 쓰거나 투명도를 줄이길 원하면 불투명하게 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .shell[data-skin="v2"] .topbar,
+  .shell[data-skin="v2"] .nav,
+  .shell[data-skin="v2"] .talk,
+  .shell[data-skin="v2"] .board-pane,
+  .shell[data-skin="v2"] .chat-pill {
+    background: var(--glass-solid);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .shell[data-skin="v2"] .topbar,
+  .shell[data-skin="v2"] .nav,
+  .shell[data-skin="v2"] .talk,
+  .shell[data-skin="v2"] .board-pane,
+  .shell[data-skin="v2"] .chat-pill,
+  .shell[data-skin="v2"] .bubble,
+  .shell[data-skin="v2"] .bubble::before,
+  .shell[data-skin="v2"] .chat-saida,
+  .shell[data-skin="v2"] .chat-card,
+  .shell[data-skin="v2"] .chip-lg,
+  .shell[data-skin="v2"] .board-summary {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* 대비를 높이길 원하면 불투명 + 테두리 */
+@media (prefers-contrast: more) {
+  .shell[data-skin="v2"] .topbar,
+  .shell[data-skin="v2"] .nav,
+  .shell[data-skin="v2"] .talk,
+  .shell[data-skin="v2"] .board-pane,
+  .shell[data-skin="v2"] .chat-pill,
+  .shell[data-skin="v2"] .bubble,
+  .shell[data-skin="v2"] .chat-saida,
+  .shell[data-skin="v2"] .chat-card,
+  .shell[data-skin="v2"] .chip-lg,
+  .shell[data-skin="v2"] .board-summary {
+    background: var(--soda-white);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--deep-ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell[data-skin="v2"] .nav::before,
+  .shell[data-skin="v2"] .talk.is-ready .hero-figure {
+    transition: none;
+  }
+}
+
+/* 입력칸 안내 글자도 유리 위 4.5:1 이상 */
+.shell[data-skin="v2"] .chat-pill textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+/* ── 리디자인 v2 전체 적용(P1 ③): 팀 현황·편지함·설정·팀 관리·로그인·/demo ──
+   카드·상자는 테두리 대신 반투명 흰 유리(흐림 없음, 2겹째)와 Deep Green 기운의 옅은 그림자로 구분한다.
+   흐림 레이어: 노트북 = 상단 바 + 본문 유리 패널(사이다 화면은 패널 2장), 휴대폰 = 상단 바 + 하단 탭 바(+ 사이다 화면 입력칸).
+   입력칸·선택 상자는 경계가 보여야 하므로(3:1) 테두리를 그대로 둔다. */
+.meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.page-title h1 {
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+
+.card {
+  gap: 14px;
+  padding: 20px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 10px 30px -20px rgb(16 77 57 / 35%);
+}
+
+.card .card,
+.card .callout,
+.card .topic-card {
+  box-shadow: var(--glass-hi);
+}
+
+.panel {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.topic-card {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 8px 24px -18px rgb(16 77 57 / 35%);
+}
+
+.topic-card.is-resolved {
+  background: rgb(255 255 255 / 50%);
+}
+
+.todo-row {
+  border-radius: var(--r-pill);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi);
+  padding: 8px 14px 8px 8px;
+}
+
+.dday {
+  border-radius: var(--r-pill);
+}
+
+/* 근거: 왼쪽 색띠 대신 옅은 민트 말풍선 */
+.evidence li {
+  padding: 10px 14px;
+  border: 0;
+  border-radius: var(--r-card);
+  background: rgb(240 251 232 / 85%);
+}
+
+.evidence-text {
+  color: var(--deep-ink);
+}
+
+.ai-mark {
+  border: 0;
+  background: var(--sparkling-mint);
+}
+
+.missing {
+  border: 0;
+  border-radius: var(--r-pill);
+  padding: 0 8px;
+  background: var(--warning-soft);
+}
+
+.badge-planned {
+  box-shadow: inset 0 0 0 1px rgb(16 77 57 / 18%);
+}
+
+/* 버튼: 알약 */
+.btn {
+  border-radius: var(--r-pill);
+}
+
+.btn-secondary,
+.btn-ghost {
+  border-color: transparent;
+  background: rgb(255 255 255 / 80%);
+  box-shadow: var(--glass-hi), inset 0 0 0 1.5px rgb(16 77 57 / 45%);
+}
+
+.btn-ghost {
+  box-shadow: var(--glass-hi), inset 0 0 0 1px rgb(16 77 57 / 22%);
+}
+
+.btn-danger-ghost {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--danger-border);
+}
+
+.chip {
+  border-color: transparent;
+  background: rgb(255 255 255 / 80%);
+  box-shadow: var(--glass-hi), inset 0 0 0 1px rgb(16 77 57 / 28%);
+}
+
+.chip.is-on {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--deep-green);
+}
+
+/* 입력칸: 테두리는 남기고 모양만 맞춤 */
+input[type="text"],
+input[type="date"],
+input[type="email"],
+input[type="search"],
+input:not([type]),
+select,
+textarea {
+  border-radius: 16px;
+  background: rgb(255 255 255 / 88%);
+}
+
+/* 안내 상자: 테두리 없이 색으로 */
+.callout {
+  border: 0;
+  border-radius: var(--r-card);
+}
+
+.callout-info {
+  background: rgb(255 255 255 / 78%);
+  box-shadow: var(--glass-hi), inset 0 0 0 1px rgb(16 77 57 / 10%);
+}
+
+.callout-warning {
+  background: var(--warning-soft);
+}
+
+.callout-danger {
+  background: var(--danger-soft);
+}
+
+/* 탭(편지함): 세그먼트 알약 */
+.tabs {
+  border: 0;
+  border-radius: var(--r-pill);
+  background: rgb(255 255 255 / 66%);
+  box-shadow: var(--glass-hi), inset 0 0 0 1px rgb(16 77 57 / 8%);
+}
+
+.tab {
+  border-radius: var(--r-pill);
+}
+
+/* 상태 상자 */
+.state-box {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi);
+}
+
+.state-error {
+  background: var(--danger-soft);
+}
+
+.skeleton {
+  border-radius: var(--r-pill);
+}
+
+/* 업로드·편지 보조 상자 */
+.dropzone {
+  border-radius: var(--r-card);
+  border-color: rgb(16 77 57 / 30%);
+  background: rgb(255 255 255 / 70%);
+}
+
+.stats div,
+.compare-original {
+  border-radius: var(--r-card);
+  background: rgb(240 251 232 / 85%);
+}
+
+.candidate {
+  border: 0;
+}
+
+.steps li {
+  border-bottom: 0;
+  border-radius: var(--r-pill);
+  background: rgb(255 255 255 / 60%);
+  text-align: center;
+}
+
+.steps li.is-on {
+  background: var(--soda-lime);
+}
+
+/* 프로필 메뉴: 불투명에 가까운 유리(흐림 레이어를 늘리지 않음) */
+.profile-menu {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-solid);
+  box-shadow: var(--glass-hi), 0 18px 40px -16px rgb(16 77 57 / 40%);
+}
+
+.profile-menu a,
+.profile-menu button {
+  border-radius: var(--r-pill);
+}
+
+/* /demo: '예시 데이터' 알약 + 짧은 안내 */
+.demo-banner {
+  border-bottom: 0;
+  background: rgb(255 243 212 / 92%);
+  font-size: 12.5px;
+}
+
+.demo-banner strong {
+  border-radius: var(--r-pill);
+}
+
+.state-panel-body {
+  border: 0;
+  border-radius: var(--r-card);
+  background: var(--glass-solid);
+}
+
+/* 로그인: 바탕 위 유리 패널 하나 + Deep Green 소개 패널 */
+.login {
+  background: none;
+}
+
+.login-card {
+  border: 0;
+  border-radius: var(--r-panel);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+}
+
+.intro {
+  border-radius: var(--r-panel);
+}
+
+.login-points {
+  border-top: 0;
+}
+
+/* 노트북: 사이다 화면이 아닌 화면은 본문 전체가 유리 패널 하나(안에서만 스크롤) */
+@media (min-width: 1080px) {
+  .shell[data-skin="v2"]:has(.demo-banner) {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .shell[data-skin="v2"]:has(.demo-banner) .nav {
+    top: calc(var(--banner-h) + 10px);
+  }
+
+  .shell[data-skin="v2"] .demo-banner {
+    position: static;
+  }
+
+  .shell[data-skin="v2"] .content:not(:has(.saida-layout)) {
+    width: min(1080px, calc(100% - 56px));
+    max-width: none;
+    height: auto;
+    margin: 20px auto 24px;
+    padding: 28px 32px 36px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--r-panel);
+    background: var(--glass);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-hi), var(--glass-shadow);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .card,
+  .topic-card,
+  .todo-row,
+  .profile-menu,
+  .login-card,
+  .tabs,
+  .state-box,
+  .shell[data-skin="v2"] .content {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .card,
+  .topic-card,
+  .todo-row,
+  .profile-menu,
+  .login-card,
+  .tabs,
+  .state-box,
+  .callout,
+  .shell[data-skin="v2"] .content {
+    background: var(--soda-white);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--deep-ink);
+  }
+}
+
+/* 휴대폰: 탭 첫 화면은 상단 큰 제목이 화면 제목을 대신한다(같은 제목 두 번 보이지 않게, h1은 스크린리더용으로 남김) */
+@media (max-width: 1079px) {
+  .shell[data-tabroot] .page-title h1,
+  .shell[data-tabroot] .panel-head .panel-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .shell[data-skin="v2"]:not([data-tabroot]) .brand {
+    display: block;
+  }
+}
+
+
+/* /demo 상태 미리보기 버튼: 휴대폰에서 하단 탭 바·떠 있는 입력칸과 겹치지 않게 그 위로 */
+@media (max-width: 1079px) {
+  .shell[data-skin="v2"] .state-panel {
+    bottom: calc(var(--nav-h) + 22px + env(safe-area-inset-bottom));
+  }
+
+  .shell[data-skin="v2"]:has(.chat-form) .state-panel {
+    bottom: calc(var(--nav-h) + 22px + 96px + env(safe-area-inset-bottom));
+  }
+}

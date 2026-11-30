@@ -60,7 +60,7 @@ export const DEMO_BOARD: Board = {
     { id: "C-2", uploadId: DEMO_UPLOAD, taskId: "TK-04", taskTitle: "프로토타입 화면 시안", field: "due", reason: "missing", options: [], evidence: [tasks[2].evidence[0]], askInChat: true, status: "open", answeredBy: null, answeredAt: null },
   ],
   notices: [
-    { id: "N-01", kind: "deadline", title: "마감 D-1: 경쟁 서비스 조사 정리", body: "11/29(토)까지 · 담당 이도윤", author: "사이다", createdAt: "2026-11-28T09:00:00+09:00" },
+    { id: "N-01", kind: "deadline", title: "마감 D-1: 경쟁 서비스 조사 정리", body: "11/29(토)까지, 담당 이도윤", author: "사이다", createdAt: "2026-11-28T09:00:00+09:00" },
     { id: "N-02", kind: "opinion_request", title: "전체 의견 요청: 설문 배포 채널", body: "에브리타임과 학과 단톡방 중 어디가 좋을지 의견을 남겨 주세요.", author: "박서준", createdAt: "2026-11-27T20:00:00+09:00" },
     { id: "N-03", kind: "notice", title: "화요일 회의 안건", body: "설문 문항 검토, 발표자 정하기", author: "박서준", createdAt: "2026-11-27T19:30:00+09:00" },
   ],

@@ -5,16 +5,18 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { Mail, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
 import { SourceProvider } from "@/lib/client/source";
 import { api } from "@/lib/client/teams";
 import { DEMO_ME } from "@/lib/demo/board";
 import { StatePanel } from "./StatePanel";
 
-const NAV = [
-  { href: "/home", label: "사이다", icon: "M4 5h16v11H9l-5 4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01" },
-  { href: "/team", label: "팀 현황", icon: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-3 3-5 6-5s6 2 6 5M14 15.2c.6-.1 1.3-.2 2-.2 3 0 6 2 6 5" },
-  { href: "/letters", label: "편지함", icon: "M3 6h18v12H3zM3 7l9 6 9-6" },
+const NAV: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/home", label: "사이다", icon: MessageCircle },
+  { href: "/team", label: "팀 현황", icon: UsersRound },
+  { href: "/letters", label: "편지함", icon: Mail },
 ];
+
 
 function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -25,10 +27,13 @@ function isActive(pathname: string, href: string) {
 export function AppShell({ children, demo }: { children: React.ReactNode; demo: boolean }) {
   const pathname = usePathname();
   const base = demo ? "/demo" : "";
+  const activeIdx = NAV.findIndex((item) => isActive(pathname, base + item.href));
+  // 휴대폰 큰 제목은 탭의 첫 화면에서만(하위 화면은 그 화면의 제목을 쓴다)
+  const tabRoot = activeIdx >= 0 && pathname === base + NAV[activeIdx].href;
 
   return (
     <SourceProvider demo={demo}>
-      <div className="shell">
+      <div className="shell" data-skin="v2" data-tabroot={tabRoot ? "" : undefined}>
         {demo && (
           <div className="demo-banner" role="note">
             <strong>예시 데이터</strong>
@@ -39,18 +44,17 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
           <Link href={`${base}/home`} className="brand" aria-label="사이:다 사이다 화면으로">
             사이<span className="brand-colon">:</span>다
           </Link>
+          {tabRoot && <span className="tab-title" aria-hidden="true">{NAV[activeIdx].label}</span>}
           <ProfileMenu demo={demo} base={base} />
         </header>
 
-        <nav className="nav" aria-label="주요 메뉴">
+        <nav className="nav" aria-label="주요 메뉴" style={{ "--i": activeIdx } as React.CSSProperties}>
           {NAV.map((item) => {
             const href = base + item.href;
             const active = isActive(pathname, href);
             return (
               <Link key={item.href} href={href} className={`nav-item ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
-                <svg viewBox="0 0 24 24" aria-hidden="true" className="nav-icon">
-                  <path d={item.icon} />
-                </svg>
+                <item.icon aria-hidden="true" className="nav-icon" />
                 <span>{item.label}</span>
               </Link>
             );

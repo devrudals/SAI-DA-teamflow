@@ -37,6 +37,12 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "prim
 }
 
 // 원본에 없는 값. kind로 "정보 없음"(결측)과 "확인 필요"(사람 확인 필요)를 구분한다.
+// 메타 문구(이름·시각·상태 등)는 가운뎃점으로 잇지 않고 간격을 둔 조각으로 보여 준다(설계 §2.4)
+export function Meta({ items, className = "" }: { items: React.ReactNode[]; className?: string }) {
+  const shown = items.filter((x) => x !== null && x !== undefined && x !== false && x !== "");
+  return <span className={`meta ${className}`}>{shown.map((x, i) => <span key={i}>{x}</span>)}</span>;
+}
+
 export function Missing({ kind = "none" }: { kind?: "none" | "check" }) {
   return <span className="missing">{kind === "check" ? "확인 필요" : "정보 없음"}</span>;
 }
@@ -52,7 +58,7 @@ export function EvidenceList({ items, label = "근거 메시지" }: { items: Evi
           <li key={e.messageId}>
             <p className="evidence-text">&ldquo;{e.text}&rdquo;</p>
             <p className="evidence-meta">
-              {e.sender} · {formatDateTime(e.sentAt)} · 업로드 {e.uploadId} · 메시지 {e.messageId}
+              <Meta items={[e.sender, formatDateTime(e.sentAt), `업로드 ${e.uploadId}`, `메시지 ${e.messageId}`]} />
             </p>
           </li>
         ))}

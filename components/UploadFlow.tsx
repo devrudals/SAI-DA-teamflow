@@ -5,7 +5,7 @@
 // figure=false면 캐릭터를 그리지 않는다(한 화면에 캐릭터 하나: 사이다 화면에는 이미 있음).
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Badge, Callout, Card } from "@/components/ui";
+import { Badge, Callout, Card, Meta } from "@/components/ui";
 import { StatusFigure, type SaidaMood } from "@/components/Saida";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
 import { LoadingCard } from "@/components/RealState";
@@ -97,8 +97,8 @@ export function UploadFlow({ teamId, iConsented, onTeamChanged, onChanged, figur
         </Card>
       ) : (
         <p className="muted small">
-          분석 동의 {ov.consent.consented}/{ov.consent.total}명{allConsented ? " · 모두 동의했어요" : " · 나머지 팀원을 기다리는 중이에요"} ·{" "}
-          <button type="button" className="link-button" disabled={busy} onClick={() => setConsent(false)}>내 동의 철회</button>
+          <Meta items={[`분석 동의 ${ov.consent.consented}/${ov.consent.total}명`, allConsented ? "모두 동의했어요" : "나머지 팀원을 기다리는 중이에요",
+            <button key="w" type="button" className="link-button" disabled={busy} onClick={() => setConsent(false)}>내 동의 철회</button>]} />
         </p>
       )}
 
@@ -179,7 +179,7 @@ export function UploadFlow({ teamId, iConsented, onTeamChanged, onChanged, figur
               {ov.items.map((u) => (
                 <li key={u.uploadId} className="list-row small">
                   <span>{formatDateTime(u.uploadedAt)}</span>
-                  <span className="muted">새 {u.newMessages} · 중복 {u.duplicates} · 실패 {u.parseFailures}</span>
+                  <span className="muted"><Meta items={[`새 ${u.newMessages}`, `중복 ${u.duplicates}`, `실패 ${u.parseFailures}`]} /></span>
                 </li>
               ))}
             </ul>

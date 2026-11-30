@@ -4,7 +4,7 @@
 // 넓은 화면 사이다 화면의 오른쪽 칸과 /team이 같이 쓴다. 개인 요청·리마인드·편지는 여기 없다.
 // 14- R1: 새 타입(Board)으로 그리기까지. 고치기·되돌리기·바뀐 칸 강조는 R3·R4에서 붙인다.
 import Link from "next/link";
-import { Badge, Missing, StatusBadge } from "@/components/ui";
+import { Badge, Meta, Missing, StatusBadge } from "@/components/ui";
 import { StatusFigure } from "@/components/Saida";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { boardIsEmpty, groupByTopic, isAiSummary, weekTodo, type Board, type BoardTask, type EvidenceMsg, type Provenance, type TopicGroup } from "@/lib/model/board";
@@ -81,7 +81,8 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
                 <Badge tone={n.kind === "deadline" ? "warning" : n.kind === "opinion_request" ? "primary" : "neutral"}>{NOTICE_LABEL[n.kind]}</Badge>
                 <div>
                   <p className="task-title">{n.title}</p>
-                  <p className="muted small">{n.body ? `${n.body} · ` : ""}{n.author} · {formatDateTime(n.createdAt)}</p>
+                  {n.body && <p className="small">{n.body}</p>}
+                  <p className="muted small"><Meta items={[n.author, formatDateTime(n.createdAt)]} /></p>
                 </div>
               </li>
             ))}
@@ -99,7 +100,7 @@ function PanelHead({ board, standalone }: { board: Board; standalone: boolean })
   return (
     <header className="panel-head">
       <H id="board-title" className="panel-title">팀 현황</H>
-      <p className="muted small">{board.teamName}{board.lastUploadAt ? ` · 마지막 파일 ${formatDateTime(board.lastUploadAt)}` : ""}</p>
+      <p className="muted small"><Meta items={[board.teamName, board.lastUploadAt && `마지막 파일 ${formatDateTime(board.lastUploadAt)}`]} /></p>
     </header>
   );
 }
@@ -130,7 +131,7 @@ function Evidence({ items }: { items: EvidenceMsg[] }) {
         {items.map((e) => (
           <li key={e.messageId}>
             <p className="evidence-text">&ldquo;{e.text}&rdquo;</p>
-            <p className="evidence-meta">{e.sender} · {formatDateTime(e.sentAt)}</p>
+            <p className="evidence-meta"><Meta items={[e.sender, formatDateTime(e.sentAt)]} /></p>
           </li>
         ))}
       </ul>
@@ -153,10 +154,10 @@ function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
           <li className="flow-step"><span className="flow-label">논의</span><div><p>{g.topic.discussion}</p><Evidence items={g.topic.evidence} /></div></li>
         )}
         {issues.map((d) => (
-          <li key={d.id} className="flow-step"><span className="flow-label is-issue">쟁점</span><div><p>{d.content}</p><Meta p={d} ev={d.evidence} /></div></li>
+          <li key={d.id} className="flow-step"><span className="flow-label is-issue">쟁점</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} /></div></li>
         ))}
         {decided.map((d) => (
-          <li key={d.id} className="flow-step"><span className="flow-label is-decided">결정</span><div><p>{d.content}</p><Meta p={d} ev={d.evidence} /></div></li>
+          <li key={d.id} className="flow-step"><span className="flow-label is-decided">결정</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} /></div></li>
         ))}
         {g.tasks.map((t) => (
           <li key={t.id} className="flow-step">
@@ -164,11 +165,14 @@ function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
             <div>
               <p>{t.title} <StatusBadge status={t.status} /></p>
               <p className="muted small">
-                {t.assignee ? t.assignee.name : <Missing kind="check" />} · {t.due ? (t.status === "done" ? formatDate(t.due) : `${formatDate(t.due)} (${dDayLabel(t.due, today)})`) : <Missing kind="check" />}
-                {t.dueComputed && " · 상대 날짜로 계산"}
-                {t.assignedBy && ` · ${t.assignedBy.name} 님이 담당을 정함`}
+                <Meta items={[
+                  t.assignee ? t.assignee.name : <Missing kind="check" />,
+                  t.due ? (t.status === "done" ? formatDate(t.due) : `${formatDate(t.due)} (${dDayLabel(t.due, today)})`) : <Missing kind="check" />,
+                  t.dueComputed && "상대 날짜로 계산",
+                  t.assignedBy && `${t.assignedBy.name} 님이 담당을 정함`,
+                ]} />
               </p>
-              <Meta p={t} ev={t.status === "done" && t.doneEvidence.length ? t.doneEvidence : t.evidence} />
+              <FlowMeta p={t} ev={t.status === "done" && t.doneEvidence.length ? t.doneEvidence : t.evidence} />
             </div>
           </li>
         ))}
@@ -177,7 +181,7 @@ function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
   );
 }
 
-function Meta({ p, ev }: { p: Provenance; ev: EvidenceMsg[] }) {
+function FlowMeta({ p, ev }: { p: Provenance; ev: EvidenceMsg[] }) {
   return <div className="flow-meta"><AiMark p={p} /><Evidence items={ev} /></div>;
 }
 

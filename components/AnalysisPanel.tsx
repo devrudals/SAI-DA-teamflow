@@ -3,7 +3,7 @@
 // AI 기록 분석 → 후보 승인·거절 → 승인된 업무 확인(실제 데이터). 사이다 화면의 파일 건네기(UploadFlow)와 개발용 /dev/upload가 함께 쓴다.
 // uploadId는 분석할 팀을 가리키는 데만 쓴다(분석은 그 팀의 아직 분석하지 않은 메시지 전체). 없으면 후보만 보여 준다.
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Callout, Card } from "./ui";
+import { Badge, Callout, Card, Meta } from "./ui";
 
 type Api<T> = { status: "ok" | "error"; data: T | null; message: string };
 type Evidence = { id: string; sender: string; text: string; sentAt: string };
@@ -82,14 +82,12 @@ export function AnalysisPanel({ teamId, uploadId, allowed, unanalyzed, onAnalyze
               <p className="task-title">{label(e)}</p>
               {e.kind === "task" && (
                 <p className="muted small">
-                  담당 {String(e.content.assigneeName ?? "확인 필요")} · 마감 {String(e.content.due ?? "정보 없음")}
-                  {e.content.dueComputed ? " (상대 날짜로 계산)" : ""}
-                  {[e.content.assigneeNote, e.content.dueNote].filter(Boolean).map((n) => ` · ${n}`)}
+                  <Meta items={[`담당 ${String(e.content.assigneeName ?? "확인 필요")}`, `마감 ${String(e.content.due ?? "정보 없음")}${e.content.dueComputed ? " (상대 날짜로 계산)" : ""}`, ...[e.content.assigneeNote, e.content.dueNote].filter(Boolean).map(String)]} />
                 </p>
               )}
               <details className="evidence" open>
                 <summary>근거 메시지 {e.evidence.length}건</summary>
-                <ul>{e.evidence.map((v) => <li key={v.id}><p className="evidence-text">&ldquo;{v.text}&rdquo;</p><p className="evidence-meta">{v.sender} · 메시지 {v.id.slice(0, 8)}</p></li>)}</ul>
+                <ul>{e.evidence.map((v) => <li key={v.id}><p className="evidence-text">&ldquo;{v.text}&rdquo;</p><p className="evidence-meta"><Meta items={[v.sender, `메시지 ${v.id.slice(0, 8)}`]} /></p></li>)}</ul>
               </details>
               <div className="btn-row">
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy || !e.canDecide} onClick={() => decide(`/api/extractions/${e.id}/decide`, "approve")}>승인</button>
@@ -101,7 +99,7 @@ export function AnalysisPanel({ teamId, uploadId, allowed, unanalyzed, onAnalyze
             <li key={p.id} className="candidate">
               <div className="candidate-head"><Badge tone="warning">변경 제안</Badge></div>
               <p className="task-title">{p.taskTitle}</p>
-              <p className="muted small">{Object.entries(p.after).map(([k, v]) => `${k}: ${String(v.from ?? "정보 없음")} → ${String(v.to)}`).join(" · ")} · {p.reason}</p>
+              <p className="muted small"><Meta items={[...Object.entries(p.after).map(([k, v]) => `${k}: ${String(v.from ?? "정보 없음")} → ${String(v.to)}`), p.reason]} /></p>
               <div className="btn-row">
                 <button type="button" className="btn btn-primary btn-sm" disabled={busy || !p.canDecide} onClick={() => decide(`/api/proposals/${p.id}/decide`, "approve")}>승인</button>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={busy || !p.canDecide} onClick={() => decide(`/api/proposals/${p.id}/decide`, "reject")}>거절</button>
@@ -117,7 +115,7 @@ export function AnalysisPanel({ teamId, uploadId, allowed, unanalyzed, onAnalyze
             {tasks.map((t) => (
               <li key={t.id} className="list-row">
                 <span>{t.title}</span>
-                <span className="muted small">{t.assigneeNickname ?? "담당 확인 필요"} · {t.due ?? "마감 정보 없음"}{t.dueComputed ? "(계산)" : ""} · {t.status === "needs_check" ? "확인 필요" : t.status}</span>
+                <span className="muted small"><Meta items={[t.assigneeNickname ?? "담당 확인 필요", `${t.due ?? "마감 정보 없음"}${t.dueComputed ? "(계산)" : ""}`, t.status === "needs_check" ? "확인 필요" : t.status]} /></span>
               </li>
             ))}
           </ul>

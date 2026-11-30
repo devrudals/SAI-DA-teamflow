@@ -3,7 +3,7 @@
 // 화면 7. 편지함: 받은 편지(사이다 명의) / 보낸 편지(원문은 나만 보기) / 나에게 온 의견 요청. 읽음 표시는 어디에도 없다.
 import { useState } from "react";
 import Link from "next/link";
-import { Badge, Card, PageTitle } from "@/components/ui";
+import { Badge, Card, Meta, PageTitle } from "@/components/ui";
 import { ScreenState } from "@/components/ScreenState";
 import { StatusFigure } from "@/components/Saida";
 import { MOCK_MY_NUDGES, MOCK_RECEIVED_LETTERS, MOCK_SENT_LETTERS } from "@/lib/mock/data";
@@ -54,7 +54,7 @@ export default function LettersPage() {
                       <strong>사이다</strong>가 전해요 {l.toTeam ? <Badge tone="primary">팀 전체에게</Badge> : <Badge>나에게</Badge>}
                     </p>
                     <p>{l.softened}</p>
-                    <p className="muted small">보낸 사람 {l.senderLabel} · {formatDateTime(l.receivedAt)}</p>
+                    <p className="muted small"><Meta items={[`보낸 사람 ${l.senderLabel}`, formatDateTime(l.receivedAt)]} /></p>
                   </li>
                 ))}
               </ul>
@@ -109,7 +109,7 @@ export default function LettersPage() {
                   <li key={n.id} className="nudge">
                     <p><strong>{n.topic}</strong> <Badge>{n.kind === "opinion_request" ? "의견 요청" : "마감 리마인드"}</Badge></p>
                     <p>{n.body}</p>
-                    <p className="muted small">{formatDateTime(n.createdAt)} · <Link href={`/demo${n.linkPath}`} className="link">보러 가기</Link></p>
+                    <p className="muted small"><Meta items={[formatDateTime(n.createdAt), <Link key="l" href={`/demo${n.linkPath}`} className="link">보러 가기</Link>]} /></p>
                   </li>
                 ))}
               </ul>

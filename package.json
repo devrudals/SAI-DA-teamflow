@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
+    "lucide-react": "^1.84.0",
     "next": "16.4.6",
     "openai": "^7.65.0",
     "pretendard": "^1.3.9",

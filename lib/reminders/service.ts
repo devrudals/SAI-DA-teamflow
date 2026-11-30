@@ -99,7 +99,7 @@ export async function runDailyReminders(opts: { teamIds?: string[]; now?: Date }
     const key = `deadline:${label}:${t.id}:${t.due}`;
     const n = await sql`
       INSERT INTO notices (team_id, kind, title, body, related_task_id, notice_key)
-      VALUES (${t.team_id}, 'deadline', ${`마감 ${label}: ${t.title}`}, ${`${t.due} 마감 · 담당 ${t.nickname ?? "확인 필요"}`}, ${t.id}, ${key})
+      VALUES (${t.team_id}, 'deadline', ${`마감 ${label}: ${t.title}`}, ${`${t.due} 마감, 담당 ${t.nickname ?? "확인 필요"}`}, ${t.id}, ${key})
       ON CONFLICT DO NOTHING RETURNING id`;
     r.notices += n.length;
     if (!t.assignee_user_id) continue;

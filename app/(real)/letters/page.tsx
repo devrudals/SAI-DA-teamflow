@@ -3,7 +3,7 @@
 // 화면 7. 편지함(실제 데이터): 받은 편지(사이다 명의) / 보낸 편지(원문은 나만 보기) / 나에게 온 요청. 읽음 표시는 어디에도 없다.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Badge, Callout, Card, PageTitle } from "@/components/ui";
+import { Badge, Callout, Card, Meta, PageTitle } from "@/components/ui";
 import { StatusFigure } from "@/components/Saida";
 import { formatDateTime } from "@/lib/format";
 
@@ -90,7 +90,7 @@ export default function LettersPage() {
                       <li key={l.id} className="letter">
                         <p className="letter-from"><strong>사이다</strong>가 전해요 {l.toTeam ? <Badge tone="primary">팀 전체에게</Badge> : <Badge>나에게</Badge>}</p>
                         <p>{l.softened}</p>
-                        <p className="muted small">{l.teamName} · 보낸 사람 {l.senderLabel} · {formatDateTime(l.sentAt)}</p>
+                        <p className="muted small"><Meta items={[l.teamName, `보낸 사람 ${l.senderLabel}`, formatDateTime(l.sentAt)]} /></p>
                       </li>
                     ))}
                   </ul>

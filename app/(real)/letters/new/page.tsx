@@ -301,7 +301,7 @@ export default function NewLetterPage() {
               </Card>
 
               <Card title="3. 보내기">
-                <p>받는 사람: <strong>{recipientLabel}</strong> · {draft.anonymous ? "익명" : "실명"}</p>
+                <p>받는 사람: <strong>{recipientLabel}</strong> ({draft.anonymous ? "익명" : "실명"})</p>
                 <label className="checkbox">
                   <input type="checkbox" checked={confirmed} disabled={edited} onChange={(e) => setConfirmed(e.target.checked)} />
                   순화본과 받는 사람을 확인했고, 이대로 보낼게요

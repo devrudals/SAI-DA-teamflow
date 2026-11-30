@@ -6,6 +6,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ArrowUp, Bell, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip } from "lucide-react";
 import { Saida } from "@/components/Saida";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { UploadFlow } from "@/components/UploadFlow";
@@ -100,6 +101,7 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
   const [giving, setGiving] = useState(false);
+  const [ready, setReady] = useState(false);
   const seq = useRef(0);
   const logRef = useRef<HTMLOListElement>(null);
 
@@ -107,6 +109,8 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 같은 탭에서 나눈 대화를 다시 보여 줌(브라우저 저장소는 화면이 뜬 뒤에만 읽음)
     setItems(readKept(key));
     if (params.get("give") === "1") setGiving(true);
+    // 저장된 대화를 읽은 다음부터 크기 변화를 움직임으로 보여 준다(처음 그릴 때 튀지 않게)
+    requestAnimationFrame(() => setReady(true));
   }, [key, params]);
 
   useEffect(() => {
@@ -150,22 +154,25 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
     setPending(false);
   }
 
+  // 대화가 비면 사이다가 무대 가운데에 크게, 대화가 시작되면 위쪽 작은 아바타로(설계 §4.1)
+  const started = items.length > 0;
+
   return (
-    <div className="talk">
-      <div className="talk-hero">
-        <Saida mood={pending ? "thinking" : "default"} size={88} />
+    <div className={`talk ${ready ? "is-ready" : ""}`}>
+      <div className={`talk-hero ${started ? "is-avatar" : "is-stage"}`}>
+        <div className="hero-figure"><Saida mood={pending ? "thinking" : "default"} size={200} /></div>
         <p className="bubble" role="status">{pending ? "기록을 확인하고 있어요…" : bubble}</p>
       </div>
 
       <div className="quick" role="group" aria-label="빠른 요청">
-        <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}>대화 파일 건네기</button>
-        <Link className="chip chip-lg" href={`${base}/letters/new`}>하기 어려운 말 전하기</Link>
-        <button type="button" className="chip chip-lg" onClick={askWeek}>이번 주 내 할 일</button>
+        <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><FileUp aria-hidden="true" className="chip-icon" />대화 파일 건네기</button>
+        <Link className="chip chip-lg" href={`${base}/letters/new`}><HeartHandshake aria-hidden="true" className="chip-icon" />하기 어려운 말 전하기</Link>
+        <button type="button" className="chip chip-lg" onClick={askWeek}><CalendarCheck aria-hidden="true" className="chip-icon" />이번 주 내 할 일</button>
       </div>
 
       {/* 휴대폰: 팀 현황 대신 요약 카드 */}
       <Link className="board-summary" href={`${base}/team`}>
-        <span><strong>팀 현황</strong> 이번 주 할 일 {todo.length}개{checks ? ` · 확인 필요 ${checks}개` : ""}</span>
+        <span className="board-summary-text"><strong>팀 현황</strong><span>이번 주 할 일 <b className="num">{todo.length}</b>개</span>{checks > 0 && <span>확인 필요 <b className="num">{checks}</b>개</span>}</span>
         <span className="link">팀 현황 보기</span>
       </Link>
 
@@ -186,22 +193,31 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
             <p>카톡 알림을 받지 않고 있어서 리마인드는 이 화면과 편지함으로만 와요. <Link className="link" href={`${base}/settings`}>알림 설정</Link></p>
           </li>
         )}
-        {nudges.slice(0, 3).map((n) => (
-          <li key={n.id} className="chat-msg chat-saida chat-nudge">
-            <span className="sr-only">사이다:</span>
-            <p className="chat-tag">{n.kind === "opinion_request" ? "의견 요청" : "리마인드"} · 나만 보기</p>
-            <p><strong>{n.topic}</strong></p>
-            {n.body && <p>{n.body}</p>}
-            <p className="chat-cite">{formatDateTime(n.createdAt)}</p>
-          </li>
-        ))}
+        {nudges.slice(0, 3).map((n) => {
+          const Icon = n.kind === "opinion_request" ? MessageCircleQuestion : Bell;
+          return (
+            <li key={n.id} className="chat-card">
+              <span className="sr-only">사이다:</span>
+              <span className="chat-card-icon" aria-hidden="true"><Icon /></span>
+              <div className="chat-card-body">
+                <p className="chat-card-title">{n.topic}</p>
+                {n.body && <p className="chat-card-line">{n.body}</p>}
+                <p className="chat-card-meta">
+                  <span>{n.kind === "opinion_request" ? "의견 요청" : "리마인드"}</span>
+                  <span className="pill-mine">나만 보기</span>
+                  <time className="num">{formatDateTime(n.createdAt)}</time>
+                </p>
+              </div>
+            </li>
+          );
+        })}
         {items.map((m) => (
           <li key={m.id} className={`chat-msg chat-${m.role}`}>
             <span className="sr-only">{m.role === "saida" ? "사이다:" : "나:"}</span>
             <p style={{ whiteSpace: "pre-wrap" }}>{m.text}</p>
             {m.rows && m.rows.length > 0 && (
               <ul className="chat-rows">
-                {m.rows.map((r) => <li key={r.id}><span className="dday">{r.label}</span> {r.title}{r.due ? <span className="muted small"> · {r.due}</span> : null}</li>)}
+                {m.rows.map((r) => <li key={r.id}><span className="dday">{r.label}</span><span>{r.title}</span>{r.due ? <span className="muted small num">{r.due}</span> : null}</li>)}
               </ul>
             )}
             {m.answer && <AnswerExtra a={m.answer} base={base} />}
@@ -211,13 +227,15 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
       </ol>
 
       <form className="chat-form" onSubmit={send}>
-        <label className="sr-only" htmlFor="chat-input">사이다에게 보낼 메시지</label>
-        <textarea id="chat-input" rows={2} maxLength={MAX_LEN} placeholder="예: 담당자 없는 업무 있어?" value={text} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
-        <div className="chat-actions">
-          <span className="field-help">{demo ? "예시 화면: 미리 준비된 답만 보여 줘요." : "질문하면 AI를 써요. 사이다는 확인하고 제안만 해요."}</span>
-          <button type="submit" className={`btn btn-sm ${giving && !demo ? "btn-secondary" : "btn-primary"}`} disabled={pending || !text.trim()}>보내기</button>
+        <div className="chat-pill">
+          <button type="button" className="pill-icon-btn" aria-label="대화 파일 첨부" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><Paperclip aria-hidden="true" /></button>
+          <label className="sr-only" htmlFor="chat-input">사이다에게 보낼 메시지</label>
+          <textarea id="chat-input" rows={1} maxLength={MAX_LEN} placeholder="예: 담당자 없는 업무 있어?" value={text} onChange={(e) => setText(e.target.value)}
+            aria-describedby="chat-help"
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
+          <button type="submit" className="pill-send" aria-label="보내기" disabled={pending || !text.trim()}><ArrowUp aria-hidden="true" /></button>
         </div>
+        <p className="field-help chat-help" id="chat-help">{demo ? "예시 화면: 미리 준비된 답만 보여 줘요." : "질문하면 AI를 써요. 사이다는 확인하고 제안만 해요. Shift+Enter는 줄바꿈이에요."}</p>
       </form>
     </div>
   );
@@ -232,13 +250,13 @@ function AnswerExtra({ a, base }: { a: Answer; base: string }) {
           <summary>근거 {n}건</summary>
           <ul>
             {a.evidence.tasks.map((t) => <li key={t.id}><p className="evidence-text">업무: {t.title}</p><p className="evidence-meta">마감 {t.due ?? "정보 없음"}</p></li>)}
-            {a.evidence.messages.map((v) => <li key={v.id}><p className="evidence-text">&ldquo;{v.text}&rdquo;</p><p className="evidence-meta">{v.sender} · {v.at}</p></li>)}
+            {a.evidence.messages.map((v) => <li key={v.id}><p className="evidence-text">&ldquo;{v.text}&rdquo;</p><p className="evidence-meta"><span>{v.sender}</span> <span className="num">{v.at}</span></p></li>)}
           </ul>
         </details>
       ) : <p className="chat-cite">확인된 근거가 붙지 않은 답이에요. 직접 확인해 주세요.</p>}
       {a.proposals.map((p) => (
         <p key={p.id} className="chat-cite">
-          제안: {p.summary} · <Link className="link" href={`${base}${PROPOSAL_LINK[p.type] ?? "/letters"}${p.type === "letter_draft" ? p.id : ""}`}>확인하러 가기</Link>
+          제안: {p.summary} <Link className="link" href={`${base}${PROPOSAL_LINK[p.type] ?? "/letters"}${p.type === "letter_draft" ? p.id : ""}`}>확인하러 가기</Link>
         </p>
       ))}
       {a.needsConfirmation && <p className="chat-cite">확인이 필요한 내용이 있어요. 내가 확인하기 전에는 아무것도 보내지 않아요.</p>}

@@ -179,7 +179,7 @@ function TeamManage({ teamId, teamName, myRole, onChanged, onDeleted }: { teamId
             <li key={m.userId} className="list-row">
               <span>
                 {m.nickname ?? "닉네임 정보 없음"}{m.isMe && " (나)"} {m.role === "leader" && <Badge tone="primary">팀장</Badge>}
-                <span className="muted small"> · {m.consentedAt ? `분석 동의 ${formatDateTime(m.consentedAt)}` : "분석 미동의"}</span>
+                <span className="muted small"> {m.consentedAt ? `분석 동의 ${formatDateTime(m.consentedAt)}` : "분석 미동의"}</span>
               </span>
               {leader && m.role !== "leader" && (
                 <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => makeLeader(m.userId)}>팀장으로 지정</button>
@@ -239,9 +239,9 @@ function DeleteTeam({ teamId, teamName, onDeleted }: { teamId: string; teamName:
           {counts ? (
             <ul className="bullet small">
               <li>팀원 {counts.members}명의 팀 참여 정보(계정은 남아요)</li>
-              <li>대화 메시지 {counts.messages}개 · 업로드 기록 {counts.uploads}개 · 승인 대기 후보 {counts.pending}개</li>
-              <li>업무 {counts.tasks}개 · 결정 사항 {counts.decisions}개 · 팀 공지 {counts.notices}개</li>
-              <li>이 팀에서 오간 편지 {counts.letters}통(원문·순화본 모두) · 개인 요청·리마인드</li>
+              <li>대화 메시지 {counts.messages}개, 업로드 기록 {counts.uploads}개, 승인 대기 후보 {counts.pending}개</li>
+              <li>업무 {counts.tasks}개, 결정 사항 {counts.decisions}개, 팀 공지 {counts.notices}개</li>
+              <li>이 팀에서 오간 편지 {counts.letters}통(원문·순화본 모두), 개인 요청·리마인드</li>
             </ul>
           ) : <p role="status" className="muted small">지울 내용을 세는 중…</p>}
           <label className="field">

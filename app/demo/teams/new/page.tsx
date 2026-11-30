@@ -111,7 +111,7 @@ export default function TeamSetupPage() {
                   {leaders.includes(m.id) && <Badge tone="primary">팀장</Badge>}
                 </span>
                 {m.consentedAt ? (
-                  <span className="muted">동의 · {formatDateTime(m.consentedAt)}</span>
+                  <span className="muted">동의 {formatDateTime(m.consentedAt)}</span>
                 ) : (
                   <Badge tone="warning">미동의</Badge>
                 )}
