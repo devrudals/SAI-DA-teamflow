@@ -193,7 +193,7 @@ ol {
   inset: auto 0 0 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--bg);
@@ -1439,4 +1439,375 @@ input[type="radio"] {
 .link-button:disabled {
   color: var(--text-muted);
   cursor: default;
+}
+
+/* ── 14- 리디자인 R1: 화면 구조 ── */
+
+/* 프로필 메뉴(오른쪽 위): 설정·팀 관리·로그아웃 */
+.profile {
+  position: relative;
+}
+
+.profile-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--soda-white);
+  cursor: pointer;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--deep-green);
+  color: var(--on-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.profile-name {
+  max-width: 30vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.profile-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  min-width: 168px;
+  padding: 6px;
+  list-style: none;
+  background: var(--soda-white);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+}
+
+.profile-menu a,
+.profile-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-menu a:hover,
+.profile-menu button:hover {
+  background: var(--surface);
+}
+
+/* 사이다 화면: 휴대폰은 대화 한 칸, 넓은 화면은 대화 + 팀 현황 두 칸 */
+.content:has(.saida-layout) {
+  max-width: 1320px;
+}
+
+.saida-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.board-pane {
+  display: none;
+}
+
+@media (min-width: 1080px) {
+  .saida-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 24px;
+  }
+
+  .saida-pane {
+    position: sticky;
+    top: 72px;
+  }
+
+  .board-pane {
+    display: block;
+  }
+
+  .board-summary {
+    display: none !important;
+  }
+
+  .talk .chat-log {
+    max-height: calc(100dvh - 540px);
+    min-height: 160px;
+  }
+}
+
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.talk-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* 말풍선(두 줄 이내) */
+.bubble {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--soda-white);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.bubble::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  background: var(--soda-white);
+  border-left: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-lg {
+  min-height: 40px;
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--deep-green);
+  border-color: var(--border-strong);
+}
+
+.chip-lg[aria-expanded="true"] {
+  background: var(--soda-lime);
+  border-color: var(--deep-green);
+}
+
+.board-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--soda-white);
+  border: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.board-summary strong {
+  margin-right: 6px;
+  color: var(--deep-green);
+}
+
+.give {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.give > .card {
+  background: var(--soda-white);
+}
+
+.chat-nudge {
+  border-color: var(--border-strong);
+}
+
+.chat-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--deep-green);
+}
+
+.chat-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  list-style: none;
+}
+
+/* 팀 현황 */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+
+.panel-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--deep-green);
+}
+
+.board-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-h {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+}
+
+.todo-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--soda-white);
+  font-size: 14px;
+}
+
+.todo-who {
+  color: var(--text-muted);
+}
+
+.topic-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--soda-white);
+  border: 1px solid var(--border);
+}
+
+.topic-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.topic-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+}
+
+.flow-step {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  font-size: 14px;
+}
+
+.flow-label {
+  display: inline-block;
+  padding: 2px 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--deep-ink);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.flow-label.is-issue {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.flow-label.is-decided {
+  background: var(--soda-lime);
+  color: var(--deep-green);
+}
+
+.flow-label.is-task {
+  background: var(--deep-green);
+  color: var(--on-primary);
+}
+
+.flow-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ai-mark {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--deep-green);
+  white-space: nowrap;
+}
+
+.resolved > .topic-card {
+  margin-top: 10px;
+}
+
+/* 휴대폰: 대화가 페이지와 함께 길어진다(안쪽 스크롤을 겹치지 않음) */
+@media (max-width: 1079px) {
+  .talk .chat-log {
+    max-height: none;
+    overflow: visible;
+  }
 }

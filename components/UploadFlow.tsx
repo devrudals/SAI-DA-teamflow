@@ -1,14 +1,15 @@
 "use client";
 
-// 화면 5. 대화 업로드·분석·승인(실제 데이터). 팀원 누구나 올리고, 중복은 걸러 새 메시지만 저장한다.
-// AI 분석은 사람이 [분석하기]를 누를 때만 한다(자동 호출 없음). 승인한 것만 팀 화면에 반영된다.
+// 대화 파일 올리기·분석 동의·이름 연결·분석·승인(실제 데이터). 14- R1: 업로드 화면을 없애고 사이다 화면 안에서 연다.
+// R3에서 '파일 건네기 → 자동 분석 → 자동 반영'으로 바뀌기 전까지 쓰는 임시 흐름이다(동작은 13+ 개선 1단계와 같음).
+// figure=false면 캐릭터를 그리지 않는다(한 화면에 캐릭터 하나: 사이다 화면에는 이미 있음).
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Badge, Callout, Card, PageTitle } from "@/components/ui";
-import { StatusFigure } from "@/components/Saida";
+import { Badge, Callout, Card } from "@/components/ui";
+import { StatusFigure, type SaidaMood } from "@/components/Saida";
 import { AnalysisPanel } from "@/components/AnalysisPanel";
-import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
-import { api, json, useMyTeams } from "@/lib/client/teams";
+import { LoadingCard } from "@/components/RealState";
+import { api, json } from "@/lib/client/teams";
 import { formatDateTime } from "@/lib/format";
 
 type ChatName = { name: string; memberId: string | null; messages: number };
@@ -17,26 +18,11 @@ type UploadRow = { uploadId: string; format: string; totalLines: number; newMess
 type Overview = { items: UploadRow[]; unanalyzed: number; chatNames: ChatName[]; consent: { total: number; consented: number }; analysisAllowed: boolean };
 type UploadResult = { uploadId?: string; format: string; totalLines: number; newMessages: number; duplicates: number; parseFailures: number; failures?: { line: number; reason: string }[] };
 
-export default function UploadPage() {
-  const { state, teams, team, teamId, setTeamId, reload } = useMyTeams();
-  return (
-    <>
-      <PageTitle title="대화 올리기" desc="카톡 대화 내보내기 파일을 올리면 새 메시지만 골라 정리해요." />
-      {state === "loading" && <LoadingCard />}
-      {state === "error" && <ErrorCard onRetry={reload} />}
-      {state === "signed-out" && <SignInCard next="/upload" />}
-      {state === "ready" && !team && <NoTeamCard />}
-      {state === "ready" && team && (
-        <>
-          <TeamPicker teams={teams} teamId={teamId} onChange={setTeamId} />
-          <UploadForTeam key={team.id} teamId={team.id} iConsented={team.iConsented} onTeamChanged={reload} />
-        </>
-      )}
-    </>
-  );
+function Fig({ figure, mood, size, children }: { figure: boolean; mood: SaidaMood; size: number; children: React.ReactNode }) {
+  return figure ? <StatusFigure mood={mood} size={size}>{children}</StatusFigure> : <div>{children}</div>;
 }
 
-function UploadForTeam({ teamId, iConsented, onTeamChanged }: { teamId: string; iConsented: boolean; onTeamChanged: () => Promise<void> }) {
+export function UploadFlow({ teamId, iConsented, onTeamChanged, onChanged, figure = true }: { teamId: string; iConsented: boolean; onTeamChanged: () => Promise<void>; onChanged?: () => void; figure?: boolean }) {
   const [ov, setOv] = useState<Overview | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -101,10 +87,10 @@ function UploadForTeam({ teamId, iConsented, onTeamChanged }: { teamId: string; 
     <>
       {!iConsented ? (
         <Card>
-          <StatusFigure mood="default" size={56}>
+          <Fig figure={figure} mood="default" size={56}>
             <p><strong>대화 분석에 동의해 주실래요?</strong></p>
             <p className="muted small">팀원 모두가 동의해야 사이다가 대화를 정리해요. 지금 {ov.consent.consented}/{ov.consent.total}명 동의.</p>
-          </StatusFigure>
+          </Fig>
           <div className="btn-row">
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => setConsent(true)}>대화 분석에 동의</button>
           </div>
@@ -119,9 +105,9 @@ function UploadForTeam({ teamId, iConsented, onTeamChanged }: { teamId: string; 
       <Card title="파일 올리기">
         {/* 캐릭터는 한 화면에 하나: 동의 요청 카드가 있으면 여기서는 글만 쓴다 */}
         {!latest && (iConsented ? (
-          <StatusFigure mood="sleep" size={48}>
+          <Fig figure={figure} mood="sleep" size={48}>
             <p>아직 올린 대화가 없어요. 대화 파일을 주시면 새 메시지만 골라 둘게요.</p>
-          </StatusFigure>
+          </Fig>
         ) : <p className="muted">아직 올린 대화가 없어요. 동의 전에도 올릴 수 있고, 분석은 모두 동의한 뒤에 해요.</p>)}
         <div className="dropzone">
           <label className="btn btn-secondary file-btn">
@@ -179,14 +165,14 @@ function UploadForTeam({ teamId, iConsented, onTeamChanged }: { teamId: string; 
           {!allConsented && ov.unanalyzed > 0 && (
             <Card>
               {iConsented ? (
-                <StatusFigure mood="thinking" size={48}>
+                <Fig figure={figure} mood="thinking" size={48}>
                   <p>대화 {ov.unanalyzed}개를 저장해 뒀어요. 팀원 모두가 동의하면 분석할 수 있어요.</p>
-                </StatusFigure>
+                </Fig>
               ) : <p>대화 {ov.unanalyzed}개를 저장해 뒀어요. 팀원 모두가 동의하면 분석할 수 있어요.</p>}
               <div className="btn-row"><Link className="btn btn-ghost btn-sm" href="/teams/new">동의 현황 보기</Link></div>
             </Card>
           )}
-          <AnalysisPanel teamId={teamId} uploadId={latest.uploadId} allowed={allConsented} unanalyzed={ov.unanalyzed} onAnalyzed={load} />
+          <AnalysisPanel teamId={teamId} uploadId={latest.uploadId} allowed={allConsented} unanalyzed={ov.unanalyzed} onAnalyzed={async () => { await load(); onChanged?.(); }} />
           <details className="more">
             <summary>최근 업로드 {ov.items.length}개</summary>
             <ul className="list">

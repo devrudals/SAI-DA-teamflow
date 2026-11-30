@@ -1,6 +1,6 @@
 "use client";
 
-// AI 기록 분석 → 후보 승인·거절 → 승인된 업무 확인(실제 데이터). /upload와 개발용 /dev/upload가 함께 쓴다.
+// AI 기록 분석 → 후보 승인·거절 → 승인된 업무 확인(실제 데이터). 사이다 화면의 파일 건네기(UploadFlow)와 개발용 /dev/upload가 함께 쓴다.
 // uploadId는 분석할 팀을 가리키는 데만 쓴다(분석은 그 팀의 아직 분석하지 않은 메시지 전체). 없으면 후보만 보여 준다.
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Callout, Card } from "./ui";

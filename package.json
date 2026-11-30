@@ -29,6 +29,8 @@
     "check:agent-tools": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-agent-tools.ts",
     "check:agent-ai": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-agent-ai.ts",
     "test:rag": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-rag.ts",
+    "test:board": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/test-board.ts",
+    "seed:screens": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/seed-screens.ts",
     "check:rag": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-rag.ts",
     "check:notify": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-notify.ts",
     "check:claim": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-claim.ts",

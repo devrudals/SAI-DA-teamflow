@@ -1,0 +1,247 @@
+"use client";
+
+// 사이다 화면(로그인 뒤 첫 화면). 넓은 화면: 왼쪽 사이다와 대화 + 오른쪽 팀 현황. 휴대폰: 대화 + 요약 카드("팀 현황 보기").
+// 예전 '내 화면'의 내 업무·요청은 사이다가 대화로 알려 준다(숫자는 데이터에서만, AI 없음).
+// 정식 화면과 /demo가 같은 부품을 쓴다(데이터 통로만 다름, lib/client/source.tsx).
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Saida } from "@/components/Saida";
+import { TeamPanel } from "@/components/team/TeamPanel";
+import { UploadFlow } from "@/components/UploadFlow";
+import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
+import { useBoard, useMine, useSource, useToday } from "@/lib/client/source";
+import { weekTodo } from "@/lib/model/board";
+import { briefLine, myOpenTasks, weekReply } from "@/lib/saida/brief";
+import { formatDateTime } from "@/lib/format";
+
+export function SaidaScreen() {
+  return (
+    <Suspense fallback={<LoadingCard />}>
+      <SaidaScreenInner />
+    </Suspense>
+  );
+}
+
+function SaidaScreenInner() {
+  const mine = useMine();
+  const today = useToday();
+  const { board, failed, reload } = useBoard(mine.state === "ready" && mine.teamId ? mine.teamId : null);
+
+  if (mine.state === "loading") return <LoadingCard />;
+  if (mine.state === "error") return <ErrorCard onRetry={mine.reload} />;
+  if (mine.state === "signed-out") return <SignInCard next="/home" />;
+  if (!mine.team) return <NoTeamCard />;
+  if (failed) return <ErrorCard onRetry={reload} />;
+
+  return (
+    <>
+      <h1 className="sr-only">사이다</h1>
+      {mine.teams.length > 1 && <TeamPicker teams={mine.teams} teamId={mine.teamId} onChange={mine.setTeamId} />}
+      <div className="saida-layout">
+        <section className="saida-pane" aria-label="사이다와 대화">
+          {board && today && mine.me ? (
+            <Talk key={board.teamId} board={board} today={today} myId={mine.me.id} nudges={mine.nudges} kakaoOff={!!mine.me && mine.me.kakao.connected && !mine.me.kakao.talkMessageConsented}
+              iConsented={mine.team.iConsented} onTeamChanged={mine.reload} onBoardChanged={reload} />
+          ) : <LoadingCard />}
+        </section>
+        <aside className="board-pane" aria-label="팀 현황">
+          {board && today ? <TeamPanel board={board} today={today} figure={false} compact /> : <LoadingCard />}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+type Answer = {
+  answer: string;
+  proposals: { type: string; id: string; summary: string }[];
+  needsConfirmation: boolean;
+  evidence: { messages: { id: string; at: string; sender: string; text: string }[]; tasks: { id: string; title: string; due: string | null; status: string }[] };
+  toolsUsed: { name: string; ok: boolean }[];
+};
+type Item = { id: string; role: "user" | "saida"; text: string; answer?: Answer; rows?: { id: string; label: string; title: string; due: string | null }[]; error?: boolean };
+
+const MAX_LEN = 1000;
+const MAX_KEPT = 40;
+const PROPOSAL_LINK: Record<string, string> = { letter_draft: "/letters/new?draft=", task_change: "/home?give=1", reminder: "/letters" };
+
+// 대화 기록은 같은 탭 안에서만 유지한다(sessionStorage, 서버에 원문 저장 안 함). 저장이 안 되는 환경이면 이번 화면에서만.
+function readKept(key: string): Item[] {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    return Array.isArray(v) ? v.slice(-MAX_KEPT) : [];
+  } catch {
+    return [];
+  }
+}
+function keep(key: string, items: Item[]) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(items.slice(-MAX_KEPT)));
+  } catch {
+    // 저장할 수 없으면 이번 화면에서만 기억한다
+  }
+}
+
+function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged, onBoardChanged }: {
+  board: NonNullable<ReturnType<typeof useBoard>["board"]>;
+  today: string;
+  myId: string;
+  nudges: ReturnType<typeof useMine>["nudges"];
+  kakaoOff: boolean;
+  iConsented: boolean;
+  onTeamChanged: () => Promise<void>;
+  onBoardChanged: () => Promise<void>;
+}) {
+  const { demo, base } = useSource();
+  const params = useSearchParams();
+  const key = `saida.chat.${board.teamId}`;
+  const [items, setItems] = useState<Item[]>([]);
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const [giving, setGiving] = useState(false);
+  const seq = useRef(0);
+  const logRef = useRef<HTMLOListElement>(null);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 같은 탭에서 나눈 대화를 다시 보여 줌(브라우저 저장소는 화면이 뜬 뒤에만 읽음)
+    setItems(readKept(key));
+    if (params.get("give") === "1") setGiving(true);
+  }, [key, params]);
+
+  useEffect(() => {
+    logRef.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [items.length, pending]);
+
+  const mine = useMemo(() => myOpenTasks(board.tasks, myId), [board.tasks, myId]);
+  const bubble = briefLine(mine, nudges, today);
+  const todo = weekTodo(board.tasks, today);
+  const checks = board.clarifications.filter((c) => c.status === "open").length;
+
+  function push(...add: Omit<Item, "id">[]) {
+    setItems((prev) => {
+      const next = [...prev, ...add.map((a) => ({ ...a, id: `${Date.now()}-${seq.current++}` }))];
+      keep(key, next);
+      return next;
+    });
+  }
+
+  function askWeek() {
+    const r = weekReply(mine, today);
+    push({ role: "user", text: "이번 주 내 할 일" }, { role: "saida", text: r.text, rows: r.rows });
+  }
+
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault();
+    const q = text.trim();
+    if (!q || pending) return;
+    setText("");
+    push({ role: "user", text: q });
+    if (demo) {
+      push({ role: "saida", text: "(예시 답변) 예시 화면에서는 AI를 부르지 않아요. 실제 화면에서는 팀 기록을 확인해 근거와 함께 답해요." });
+      return;
+    }
+    setPending(true);
+    const res = await fetch("/api/agent/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ teamId: board.teamId, message: q }) }).catch(() => null);
+    const body = res ? ((await res.json().catch(() => null)) as { status: string; data: Answer | null; message: string } | null) : null;
+    push(body?.status === "ok" && body.data
+      ? { role: "saida", text: body.data.answer, answer: body.data }
+      : { role: "saida", text: `답하지 못했어요. ${body?.message ?? "서버에 연결하지 못했어요."}`, error: true });
+    setPending(false);
+  }
+
+  return (
+    <div className="talk">
+      <div className="talk-hero">
+        <Saida mood={pending ? "thinking" : "default"} size={88} />
+        <p className="bubble" role="status">{pending ? "기록을 확인하고 있어요…" : bubble}</p>
+      </div>
+
+      <div className="quick" role="group" aria-label="빠른 요청">
+        <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}>대화 파일 건네기</button>
+        <Link className="chip chip-lg" href={`${base}/letters/new`}>하기 어려운 말 전하기</Link>
+        <button type="button" className="chip chip-lg" onClick={askWeek}>이번 주 내 할 일</button>
+      </div>
+
+      {/* 휴대폰: 팀 현황 대신 요약 카드 */}
+      <Link className="board-summary" href={`${base}/team`}>
+        <span><strong>팀 현황</strong> 이번 주 할 일 {todo.length}개{checks ? ` · 확인 필요 ${checks}개` : ""}</span>
+        <span className="link">팀 현황 보기</span>
+      </Link>
+
+      {giving && (
+        <div className="give">
+          {demo ? (
+            <p className="chat-msg chat-saida">(예시) 예시 화면에서는 파일을 읽거나 저장하지 않아요. 오른쪽 팀 현황이 파일을 정리한 예시 결과예요.</p>
+          ) : (
+            <UploadFlow teamId={board.teamId} iConsented={iConsented} onTeamChanged={onTeamChanged} onChanged={onBoardChanged} figure={false} />
+          )}
+        </div>
+      )}
+
+      <ol className="chat-log" ref={logRef} aria-live="polite">
+        {kakaoOff && (
+          <li className="chat-msg chat-saida">
+            <span className="sr-only">사이다:</span>
+            <p>카톡 알림을 받지 않고 있어서 리마인드는 이 화면과 편지함으로만 와요. <Link className="link" href={`${base}/settings`}>알림 설정</Link></p>
+          </li>
+        )}
+        {nudges.slice(0, 3).map((n) => (
+          <li key={n.id} className="chat-msg chat-saida chat-nudge">
+            <span className="sr-only">사이다:</span>
+            <p className="chat-tag">{n.kind === "opinion_request" ? "의견 요청" : "리마인드"} · 나만 보기</p>
+            <p><strong>{n.topic}</strong></p>
+            {n.body && <p>{n.body}</p>}
+            <p className="chat-cite">{formatDateTime(n.createdAt)}</p>
+          </li>
+        ))}
+        {items.map((m) => (
+          <li key={m.id} className={`chat-msg chat-${m.role}`}>
+            <span className="sr-only">{m.role === "saida" ? "사이다:" : "나:"}</span>
+            <p style={{ whiteSpace: "pre-wrap" }}>{m.text}</p>
+            {m.rows && m.rows.length > 0 && (
+              <ul className="chat-rows">
+                {m.rows.map((r) => <li key={r.id}><span className="dday">{r.label}</span> {r.title}{r.due ? <span className="muted small"> · {r.due}</span> : null}</li>)}
+              </ul>
+            )}
+            {m.answer && <AnswerExtra a={m.answer} base={base} />}
+          </li>
+        ))}
+        {pending && <li className="chat-msg chat-saida chat-pending"><p>사이다가 기록을 확인하고 있어요…(최대 30초)</p></li>}
+      </ol>
+
+      <form className="chat-form" onSubmit={send}>
+        <label className="sr-only" htmlFor="chat-input">사이다에게 보낼 메시지</label>
+        <textarea id="chat-input" rows={2} maxLength={MAX_LEN} placeholder="예: 담당자 없는 업무 있어?" value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
+        <div className="chat-actions">
+          <span className="field-help">{demo ? "예시 화면: 미리 준비된 답만 보여 줘요." : "질문하면 AI를 써요. 사이다는 확인하고 제안만 해요."}</span>
+          <button type="submit" className={`btn btn-sm ${giving && !demo ? "btn-secondary" : "btn-primary"}`} disabled={pending || !text.trim()}>보내기</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function AnswerExtra({ a, base }: { a: Answer; base: string }) {
+  const n = a.evidence.tasks.length + a.evidence.messages.length;
+  return (
+    <>
+      {n > 0 ? (
+        <details className="evidence">
+          <summary>근거 {n}건</summary>
+          <ul>
+            {a.evidence.tasks.map((t) => <li key={t.id}><p className="evidence-text">업무: {t.title}</p><p className="evidence-meta">마감 {t.due ?? "정보 없음"}</p></li>)}
+            {a.evidence.messages.map((v) => <li key={v.id}><p className="evidence-text">&ldquo;{v.text}&rdquo;</p><p className="evidence-meta">{v.sender} · {v.at}</p></li>)}
+          </ul>
+        </details>
+      ) : <p className="chat-cite">확인된 근거가 붙지 않은 답이에요. 직접 확인해 주세요.</p>}
+      {a.proposals.map((p) => (
+        <p key={p.id} className="chat-cite">
+          제안: {p.summary} · <Link className="link" href={`${base}${PROPOSAL_LINK[p.type] ?? "/letters"}${p.type === "letter_draft" ? p.id : ""}`}>확인하러 가기</Link>
+        </p>
+      ))}
+      {a.needsConfirmation && <p className="chat-cite">확인이 필요한 내용이 있어요. 내가 확인하기 전에는 아무것도 보내지 않아요.</p>}
+    </>
+  );
+}

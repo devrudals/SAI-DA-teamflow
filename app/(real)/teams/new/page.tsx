@@ -187,7 +187,7 @@ function TeamManage({ teamId, teamName, myRole, onChanged, onDeleted }: { teamId
             </li>
           ))}
         </ul>
-        <p className="field-help">분석 동의는 각자 <Link className="link" href="/upload">업로드 화면</Link>에서 해요. 팀원 모두가 동의해야 분석해요.</p>
+        <p className="field-help">분석 동의는 각자 <Link className="link" href="/home?give=1">사이다 화면</Link>에서 파일을 건넬 때 해요. 팀원 모두가 동의해야 분석해요.</p>
       </Card>
 
       <Card title="초대 링크">

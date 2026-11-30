@@ -33,7 +33,8 @@ function save(id: string) {
   }
 }
 
-export function useMyTeams() {
+// enabled=false면 불러오지 않는다(예시 화면)
+export function useMyTeams(enabled = true) {
   const [state, setState] = useState<"loading" | "ready" | "signed-out" | "error">("loading");
   const [teams, setTeams] = useState<MyTeam[]>([]);
   const [teamId, setTeamIdState] = useState("");
@@ -53,8 +54,8 @@ export function useMyTeams() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 마운트 때 서버에서 내 팀을 불러옴
-    reload();
-  }, [reload]);
+    if (enabled) reload();
+  }, [reload, enabled]);
 
   const setTeamId = useCallback((id: string) => {
     save(id);
