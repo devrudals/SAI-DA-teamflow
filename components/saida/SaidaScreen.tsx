@@ -6,13 +6,17 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUp, Bell, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip } from "lucide-react";
-import { Saida } from "@/components/Saida";
+import { ArrowUp, Bell, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
+import { LiveSaida } from "@/components/saida/LiveSaida";
+import { api } from "@/lib/client/teams";
+import { armSound, play, setSoundOn, soundOn } from "@/lib/client/sound";
+import { moodFor } from "@/lib/saida/mood";
+import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { UploadFlow } from "@/components/UploadFlow";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
 import { useBoard, useMine, useSource, useToday } from "@/lib/client/source";
-import { weekTodo } from "@/lib/model/board";
+import { boardIsEmpty, weekTodo } from "@/lib/model/board";
 import { briefLine, myOpenTasks, weekReply } from "@/lib/saida/brief";
 import { formatDateTime } from "@/lib/format";
 
@@ -84,7 +88,39 @@ function keep(key: string, items: Item[]) {
   }
 }
 
-function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged, onBoardChanged }: {
+type BriefData = { firstVisit: boolean; lastSeenAt: string | null; changed: number; myDueToday: number };
+
+// 글자가 하나씩 나타나는 말풍선(사이다 입 움직임과 같은 55ms). 스크린리더에는 전체 글을 한 번에 준다.
+function TypedText({ text }: { text: string }) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 글이 바뀌면 처음부터 다시 씀
+    setN(0);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "reduce") { setN(text.length); return; }
+    const id = window.setInterval(() => setN((v) => (v >= text.length ? v : v + 1)), 55);
+    return () => window.clearInterval(id);
+  }, [text]);
+  return (
+    <>
+      <span className="sr-only">{text}</span>
+      <span aria-hidden="true" className="typed">{text.slice(0, n)}<span className="typed-rest">{text.slice(n)}</span></span>
+    </>
+  );
+}
+
+function useSoundToggle() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    armSound();
+    const sync = () => setOn(soundOn());
+    sync();
+    window.addEventListener("saida-sound", sync);
+    return () => window.removeEventListener("saida-sound", sync);
+  }, []);
+  return [on, () => setSoundOn(!on)] as const;
+}
+
+export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged, onBoardChanged, compact = false }: {
   board: NonNullable<ReturnType<typeof useBoard>["board"]>;
   today: string;
   myId: string;
@@ -93,6 +129,7 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
   iConsented: boolean;
   onTeamChanged: () => Promise<void>;
   onBoardChanged: () => Promise<void>;
+  compact?: boolean; // 아래에서 올라오는 대화 시트(따라다니는 작은 사이다가 이미 있으므로 큰 사이다를 그리지 않음)
 }) {
   const { demo, base } = useSource();
   const params = useSearchParams();
@@ -102,6 +139,11 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
   const [pending, setPending] = useState(false);
   const [giving, setGiving] = useState(false);
   const [ready, setReady] = useState(false);
+  const [brief, setBrief] = useState<BriefData | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+  const [first, setFirst] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [sound, toggleSound] = useSoundToggle();
   const seq = useRef(0);
   const logRef = useRef<HTMLOListElement>(null);
 
@@ -119,6 +161,34 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
 
   const mine = useMemo(() => myOpenTasks(board.tasks, myId), [board.tasks, myId]);
   const bubble = briefLine(mine, nudges, today);
+
+  // 들어올 때 브리핑(설계 §4.2): 내 마지막 방문 이후 바뀐 것·오늘 마감. 읽은 뒤 이번 방문을 기록한다(본인 것만).
+  const briefFor = useRef<string | null>(null);
+  /* eslint-disable react-hooks/set-state-in-effect -- 화면이 뜬 뒤에만 현재 시각·브라우저 저장소·브리핑을 읽음 */
+  useEffect(() => {
+    if (compact || briefFor.current === board.teamId) return; // 팀마다 들어올 때 한 번만(현황을 다시 불러와도 다시 세지 않음)
+    briefFor.current = board.teamId;
+    setNowMs(demo ? new Date(`${DEMO_TODAY}T05:00:00Z`).getTime() : Date.now());
+    if (demo) {
+      setBrief({ firstVisit: false, lastSeenAt: `${DEMO_TODAY}T00:00:00+09:00`, changed: 3, myDueToday: mine.filter((t) => t.due === today).length });
+    } else {
+      api<BriefData>(`/api/teams/${board.teamId}/brief`).then((r) => {
+        if (r.body.data) setBrief(r.body.data);
+        api(`/api/teams/${board.teamId}/brief`, { method: "POST" });
+      });
+    }
+    // 첫 만남 '퐁'은 이 기기에서 한 번만
+    try {
+      if (localStorage.getItem("saida.met") !== "1") { setFirst(true); localStorage.setItem("saida.met", "1"); }
+    } catch { /* 저장할 수 없으면 생략 */ }
+  }, [board.teamId, compact, demo, mine, today]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const briefText = !brief ? bubble
+    : brief.firstVisit || first ? "처음 만나서 반가워요! 대화 파일을 건네주면 팀 상황을 정리해 둘게요."
+    : brief.changed || brief.myDueToday ? `지난번 이후 바뀐 것 ${brief.changed}개, 오늘 마감 ${brief.myDueToday}개예요.`
+    : "안녕하세요! 무엇을 도와드릴까요?";
+  const mood = nowMs ? moodFor({ now: new Date(nowMs), myDueToday: brief?.myDueToday ?? 0, teamTasks: board.tasks.length, teamOpenTasks: board.tasks.filter((t) => t.status !== "done").length, lastSeenAt: brief?.lastSeenAt ?? null }) : "calm";
   const todo = weekTodo(board.tasks, today);
   const checks = board.clarifications.filter((c) => c.status === "open").length;
 
@@ -156,13 +226,38 @@ function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamChanged,
 
   // 대화가 비면 사이다가 무대 가운데에 크게, 대화가 시작되면 위쪽 작은 아바타로(설계 §4.1)
   const started = items.length > 0;
+  const heroText = pending ? "기록을 확인하고 있어요…" : briefText;
+  const lastSaida = [...items].reverse().find((i) => i.role === "saida");
+  const speaking = pending ? "" : lastSaida ? lastSaida.text : heroText;
+  const hasChanges = !!brief && !brief.firstVisit && (brief.changed > 0 || brief.myDueToday > 0);
+
+  // 파일을 끌어오면 사이다가 반긴다. 놓으면 건네기 칸을 연다
+  const drag = {
+    onDragEnter: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } },
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); setDragging(false); setGiving(true); },
+  };
 
   return (
-    <div className={`talk ${ready ? "is-ready" : ""}`}>
-      <div className={`talk-hero ${started ? "is-avatar" : "is-stage"}`}>
-        <div className="hero-figure"><Saida mood={pending ? "thinking" : "default"} size={200} /></div>
-        <p className="bubble" role="status">{pending ? "기록을 확인하고 있어요…" : bubble}</p>
-      </div>
+    <div className={`talk ${ready ? "is-ready" : ""} ${dragging ? "is-dragging" : ""} ${compact ? "is-compact" : ""}`} {...drag}>
+      {!compact && (
+        <div className={`talk-hero ${started ? "is-avatar" : "is-stage"} ${first ? "is-first" : ""}`}>
+          <div className="hero-figure">
+            <LiveSaida size={200} base={boardIsEmpty(board) ? "empty" : "idle"} mood={mood} pose={pending ? "thinking" : undefined} dragging={dragging} speaking={speaking} label="사이다" />
+          </div>
+          <p className="bubble" role="status"><TypedText text={dragging ? "여기에 놓아 주세요!" : heroText} /></p>
+          {hasChanges && !started && (
+            <div className="brief-links">
+              {brief.changed > 0 && <Link className="chip chip-sm" href={`${base}/team`}>바뀐 것 보기</Link>}
+              {brief.myDueToday > 0 && <button type="button" className="chip chip-sm" onClick={askWeek}>오늘 마감 보기</button>}
+            </div>
+          )}
+          <button type="button" className="sound-btn" aria-pressed={sound} onClick={() => { toggleSound(); if (!sound) window.setTimeout(() => play("tap"), 30); }}>
+            {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}<span className="sr-only">효과음 {sound ? "끄기" : "켜기"}</span>
+          </button>
+        </div>
+      )}
 
       <div className="quick" role="group" aria-label="빠른 요청">
         <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><FileUp aria-hidden="true" className="chip-icon" />대화 파일 건네기</button>

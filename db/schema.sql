@@ -268,3 +268,7 @@ CREATE INDEX IF NOT EXISTS segment_docs_team_idx ON segment_docs (team_id);
 -- 아직 보내지 않은 편지(초안·보류)는 계정과 함께 지워진다(ON DELETE CASCADE 그대로).
 ALTER TABLE letters ALTER COLUMN sender_user_id DROP NOT NULL;
 ALTER TABLE letters ALTER COLUMN original_enc DROP NOT NULL;
+
+-- 리디자인 v2 P2(브리핑): 팀원별 마지막 방문 시각. 본인 브리핑("지난번 이후 바뀐 것 N개")과 바뀐 곳 강조에만 쓰고,
+-- 다른 사람에게는 어떤 화면·API로도 보여 주지 않는다(접속 기록으로 쓰지 않음).
+ALTER TABLE team_members ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;

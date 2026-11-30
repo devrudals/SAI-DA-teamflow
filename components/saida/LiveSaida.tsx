@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import Image from "next/image";
 import { BASE_SHAPE, SaidaCharacter, bodyPath, type Look } from "./Character";
+import { play } from "@/lib/client/sound";
 import { initMachine, step, type Base, type SaidaEvent, type SaidaState } from "@/lib/saida/machine";
 import type { Mood } from "@/lib/saida/mood";
 import type { SaidaMood } from "@/components/Saida";
@@ -51,11 +52,13 @@ function useReducedMotion() {
 
 export type LiveSaidaHandle = { send: (e: SaidaEvent) => void };
 
-export function LiveSaida({ size = 200, base = "idle", mood = "calm", analyzing = false, speaking = "", onState, label, interactive = true, className }: {
+export function LiveSaida({ size = 200, base = "idle", mood = "calm", pose, analyzing = false, dragging = false, speaking = "", onState, label, interactive = true, className }: {
   size?: number;
   base?: Base;
   mood?: Mood;
+  pose?: SaidaMood;           // 정해진 표정(상태 안내 자리). 잠깐 상태(반김·쓰다듬기 등)는 그대로 반응한다
   analyzing?: boolean;
+  dragging?: boolean;         // 파일을 끌어오는 중
   speaking?: string;          // 지금 말하는 글(바뀌면 글자 속도에 맞춰 입을 움직임)
   onState?: (s: SaidaState) => void;
   label?: string;             // 누를 때 읽어 줄 이름(버튼일 때)
@@ -69,6 +72,7 @@ export function LiveSaida({ size = 200, base = "idle", mood = "calm", analyzing 
   const motion = useRef({ squash: 0, squashV: 0, lift: 0, liftV: 0, gx: 0, gy: 0, tx: 0, ty: 0, blinkAt: 0, blinkStart: -1, speakStart: -1, speakLen: 0, rub: 0, rubAt: 0, down: false, prev: "" });
 
   useEffect(() => { send({ type: "BASE", base }); }, [base, send]);
+  useEffect(() => { send({ type: dragging ? "DRAG_ENTER" : "DRAG_LEAVE" }); }, [dragging, send]);
   useEffect(() => { send({ type: analyzing ? "ANALYZE_START" : "TICK" }); }, [analyzing, send]);
   const wasAnalyzing = useRef(false);
   useEffect(() => {
@@ -228,7 +232,8 @@ export function LiveSaida({ size = 200, base = "idle", mood = "calm", analyzing 
     return () => { stop(); io.disconnect(); document.removeEventListener("visibilitychange", onVis); };
   }, [reduced]);
 
-  const { png, look } = lookFor(m.state, mood);
+  const posed = pose && ["idle", "empty", "alert", "fail", "drowsy"].includes(m.state);
+  const { png, look } = posed ? { png: pose, look: { base: pose } as Partial<Look> & { base: SaidaMood } } : lookFor(m.state, mood);
   const { base: lookBase, ...over } = look;
 
   if (reduced) {
@@ -248,6 +253,7 @@ export function LiveSaida({ size = 200, base = "idle", mood = "calm", analyzing 
     mo.rub = 0;
     mo.rubAt = performance.now();
     send({ type: "PRESS" });
+    play("tap");
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
   };
   const release = () => {

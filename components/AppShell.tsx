@@ -7,6 +7,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Mail, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
 import { SourceProvider } from "@/lib/client/source";
+import { PresenceProvider } from "@/lib/client/presence";
+import { armSound, setSoundOn, soundOn } from "@/lib/client/sound";
+import { FloatingSaida } from "@/components/saida/FloatingSaida";
 import { api } from "@/lib/client/teams";
 import { DEMO_ME } from "@/lib/demo/board";
 import { StatePanel } from "./StatePanel";
@@ -30,9 +33,12 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
   const activeIdx = NAV.findIndex((item) => isActive(pathname, base + item.href));
   // 휴대폰 큰 제목은 탭의 첫 화면에서만(하위 화면은 그 화면의 제목을 쓴다)
   const tabRoot = activeIdx >= 0 && pathname === base + NAV[activeIdx].href;
+  // 사이다 화면에는 큰 사이다가 있으므로 따라다니는 작은 사이다는 그 밖의 화면에서만(한 화면에 하나)
+  const floating = pathname !== `${base}/home`;
 
   return (
     <SourceProvider demo={demo}>
+      <PresenceProvider floating={floating}>
       <div className="shell" data-skin="v2" data-tabroot={tabRoot ? "" : undefined}>
         {demo && (
           <div className="demo-banner" role="note">
@@ -65,8 +71,10 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
           {children}
         </main>
 
+        {floating && <FloatingSaida />}
         {demo && <StatePanel />}
       </div>
+      </PresenceProvider>
     </SourceProvider>
   );
 }
@@ -78,6 +86,7 @@ function ProfileMenu({ demo, base }: { demo: boolean; base: string }) {
   const [name, setName] = useState<string | null>(demo ? DEMO_ME.name : null);
   const [signedIn, setSignedIn] = useState(demo);
   const [open, setOpen] = useState(false);
+  const [sound, setSound] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
 
@@ -90,6 +99,14 @@ function ProfileMenu({ demo, base }: { demo: boolean; base: string }) {
       }
     });
   }, [demo]);
+
+  useEffect(() => {
+    armSound();
+    const sync = () => setSound(soundOn());
+    sync();
+    window.addEventListener("saida-sound", sync);
+    return () => window.removeEventListener("saida-sound", sync);
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 다른 화면으로 가면 메뉴를 닫음
@@ -135,6 +152,7 @@ function ProfileMenu({ demo, base }: { demo: boolean; base: string }) {
         <ul className="profile-menu" id="profile-menu">
           <li><Link href={`${base}/settings`}>설정</Link></li>
           <li><Link href={`${base}/teams/new`}>팀 관리·초대</Link></li>
+          <li><button type="button" aria-pressed={sound} onClick={() => setSoundOn(!sound)}>효과음 {sound ? "끄기" : "켜기"}</button></li>
           <li>{demo ? <Link href="/">처음으로</Link> : <button type="button" onClick={logout}>로그아웃</button>}</li>
         </ul>
       )}

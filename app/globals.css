@@ -2854,3 +2854,278 @@ textarea {
   height: 100%;
   overflow: visible;
 }
+
+/* 브리핑 바로가기·효과음 버튼·첫 만남 '퐁'·끌어오기(P2 ③) */
+.talk-hero {
+  position: relative;
+}
+
+.brief-links {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.chip-sm {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--deep-green);
+}
+
+.sound-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 70%);
+  color: var(--deep-green);
+  box-shadow: var(--glass-hi);
+  cursor: pointer;
+}
+
+.sound-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.is-avatar .sound-btn {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.typed-rest {
+  visibility: hidden;
+}
+
+/* 첫 만남: 기포 속에서 '퐁' 튀어나와 인사(한 번만) */
+.is-first .hero-figure {
+  animation: saida-pop 900ms var(--spring) both;
+  position: relative;
+}
+
+.is-first .hero-figure::before,
+.is-first .hero-figure::after {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / 0%) 55%, rgb(255 255 255 / 85%) 58%, rgb(214 245 160 / 60%) 64%, transparent 70%);
+  animation: saida-bubble 900ms ease-out both;
+  pointer-events: none;
+}
+
+.is-first .hero-figure::after {
+  inset: -6%;
+  animation-delay: 120ms;
+}
+
+@keyframes saida-pop {
+  0% { transform: scale(0.2); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes saida-bubble {
+  0% { transform: scale(0.6); opacity: 1; }
+  70% { opacity: 0.8; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+/* 축하: 업무 해결·편지 전달 때 기포가 터짐 */
+.celebrate {
+  position: relative;
+}
+
+.celebrate::after {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 20% 30%, rgb(214 245 160 / 90%) 0 6px, transparent 7px),
+    radial-gradient(circle at 80% 25%, rgb(255 255 255 / 95%) 0 5px, transparent 6px),
+    radial-gradient(circle at 70% 80%, rgb(189 244 59 / 85%) 0 7px, transparent 8px),
+    radial-gradient(circle at 30% 75%, rgb(255 255 255 / 90%) 0 4px, transparent 5px),
+    radial-gradient(circle at 50% 10%, rgb(0 199 121 / 50%) 0 5px, transparent 6px);
+  animation: saida-burst 900ms ease-out both;
+}
+
+@keyframes saida-burst {
+  0% { transform: scale(0.5); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: scale(1.4); opacity: 0; }
+}
+
+.talk.is-dragging {
+  box-shadow: var(--glass-hi), inset 0 0 0 2px var(--deep-green), var(--glass-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-first .hero-figure,
+  .is-first .hero-figure::before,
+  .is-first .hero-figure::after,
+  .celebrate::after {
+    animation: none;
+  }
+}
+
+/* 따라다니는 작은 사이다 + 아래에서 올라오는 대화 시트(같은 스프링) */
+.floating-saida {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(var(--nav-h) + 26px + env(safe-area-inset-bottom));
+  z-index: 44;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 70%);
+  box-shadow: var(--glass-hi), 0 12px 28px -14px rgb(16 77 57 / 45%);
+  cursor: pointer;
+}
+
+@media (min-width: 1080px) {
+  .floating-saida {
+    bottom: 28px;
+    right: 28px;
+  }
+}
+
+.shell:has(.state-panel) .floating-saida {
+  bottom: calc(var(--nav-h) + 80px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1080px) {
+  .shell:has(.state-panel) .floating-saida {
+    bottom: 84px;
+  }
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgb(23 41 32 / 28%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+
+.sheet-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sheet {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 71;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(720px, 100%);
+  max-height: min(86dvh, 820px);
+  padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-panel) var(--r-panel) 0 0;
+  background: var(--glass-solid);
+  box-shadow: var(--glass-hi), 0 -18px 48px -20px rgb(16 77 57 / 40%);
+  transform: translate(-50%, 104%);
+  transition: transform var(--spring-dur) var(--spring);
+  visibility: hidden;
+}
+
+.sheet.is-open {
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+.sheet:not(.is-open) {
+  transition: transform 260ms ease-in, visibility 0s linear 260ms;
+}
+
+.sheet-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.sheet-grip {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: 44px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: rgb(16 77 57 / 22%);
+}
+
+.sheet-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--deep-green);
+}
+
+.sheet .talk {
+  padding: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.sheet .chat-form {
+  position: sticky;
+  inset: auto;
+  bottom: 0;
+}
+
+.sheet .chat-log {
+  max-height: none;
+  overflow: visible;
+}
+
+.sheet .board-summary {
+  display: none;
+}
+
+html.sheet-open body {
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet:not(.is-open) {
+    transition: none;
+  }
+}
+
+/* 시트 안의 입력칸은 시트 아래에 붙는다(휴대폰의 화면 고정 입력칸 규칙보다 우선) */
+.shell[data-skin="v2"] .sheet .chat-form {
+  position: sticky;
+  inset: auto 0 0;
+  padding-top: 8px;
+  background: linear-gradient(transparent, var(--glass-solid) 30%);
+}
+
+.shell[data-skin="v2"] .sheet .chat-pill {
+  background: rgb(255 255 255 / 92%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.shell[data-skin="v2"] .status-figure.is-text {
+  display: block;
+}
