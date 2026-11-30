@@ -33,7 +33,7 @@ export function bodyPath(s: BodyShape = BASE_SHAPE): string {
 }
 
 // ── 표정 부품 ──
-export type Eyes = "open" | "closed" | "happy";
+export type Eyes = "open" | "closed" | "happy" | "dizzy";
 export type Brows = "none" | "raised" | "worried";
 export type Mouth = "none" | "smile" | "open" | "wavy" | "tilde";
 export type Arm = "none" | "wave" | "thumb" | "chin";
@@ -128,18 +128,21 @@ export function SaidaCharacter({ size = 200, mood = "default", look, shape = BAS
         <filter id={g("pop")} x="-30%" y="-30%" width="160%" height="160%">
           <feDropShadow dx="0" dy="5" stdDeviation="7" floodColor="#2c4a1a" floodOpacity="0.2" />
         </filter>
-        <clipPath id={g("clip")}><path d={body} /></clipPath>
+        <clipPath id={g("clip")}><path className="sc-shape" d={body} /></clipPath>
       </defs>
 
       {/* 바닥 그림자: 평소엔 아주 옅게, 튀어 오를 때만 진하게 */}
       <ellipse className="sc-ground" cx="252" cy="440" rx={bounce ? 120 : 150} ry={bounce ? 14 : 18} fill={`url(#${g("ground")})`} opacity={bounce ? 0.2 : 0.06} />
+
+      {/* sc-root: 숨쉬기·찌그러짐·튀기는 이 묶음 전체에 변환을 준다(LiveSaida) */}
+      <g className="sc-root">
 
       {/* 몸 뒤로 이어지는 팔(손 흔들기) */}
       {L.left === "wave" && <WaveArm side="left" fill={limb} filter={inner} />}
       {L.right === "wave" && <WaveArm side="right" fill={limb} filter={inner} />}
 
       <g className="sc-body">
-        <path d={body} fill={fill} filter={inner} />
+        <path className="sc-shape" d={body} fill={fill} filter={inner} />
         <g clipPath={`url(#${g("clip")})`}>
           <rect width="512" height="512" fill={`url(#${g("shade")})`} />
           <rect width="512" height="512" fill={`url(#${g("glow")})`} />
@@ -172,12 +175,15 @@ export function SaidaCharacter({ size = 200, mood = "default", look, shape = BAS
         {on("sparkle") && <Sparkles />}
         {on("sweat") && <Sweat />}
       </g>
+      </g>
     </svg>
   );
 }
 
 function Eye({ x, kind }: { x: number; kind: Eyes }) {
   if (kind === "closed") return <path className="sc-eye" d={`M${x - 24} 262 Q${x} 284 ${x + 24} 262`} fill="none" stroke={INK} strokeWidth="8" strokeLinecap="round" />;
+  // 어지러움: 빙글빙글 눈
+  if (kind === "dizzy") return <path className="sc-eye" d={`M${x} 256 m-4 0 a4 4 0 1 1 8 0 a8 8 0 1 1 -16 0 a12 12 0 1 1 24 0 a16 16 0 1 1 -32 0`} fill="none" stroke={INK} strokeWidth="5.5" strokeLinecap="round" />;
   if (kind === "happy") return <path className="sc-eye" d={`M${x - 22} 270 Q${x} 246 ${x + 22} 270`} fill="none" stroke={INK} strokeWidth="8" strokeLinecap="round" />;
   return (
     <g className="sc-eye">
