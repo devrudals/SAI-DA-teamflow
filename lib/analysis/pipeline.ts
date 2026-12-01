@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { getAiConfig } from "@/lib/env";
 import { analysisConsent } from "@/lib/uploads";
 import { insertLogs, setRow, type LogInput } from "@/lib/board/rows";
+import { decisionChangedNudges } from "@/lib/board/edit";
 import { createParticipationNudges } from "@/lib/reminders/service";
 import { indexTeamSegments } from "@/lib/rag";
 import { buildPrompt, ExtractionOutput, extractionJsonSchema, postProcess, SYSTEM_PROMPT, type MessageInfo } from "./extract";
@@ -143,6 +144,8 @@ function executePlan(plan: Plan, teamId: string, uploadId: string, batchId: stri
     INSERT INTO nudges (team_id, recipient_user_id, kind, topic, body, link_path, related_task_id, nudge_key)
     VALUES (${teamId}, ${n.recipient}, ${n.kind}, ${n.topic}, ${n.body}, '/team', ${n.taskId}, ${n.key})
     ON CONFLICT DO NOTHING`);
+  // 바뀐 결정(설계 §6.7): 팀원 모두에게 개인 요청 decision_changed(본인만 봄, 같은 결정은 한 번만)
+  for (const d of plan.decisions) if (d.supersedesId && d.kind === "decided") q.push(decisionChangedNudges(teamId, d.id, d.content, null));
   const logs: LogInput[] = plan.log.map((l) => ({ teamId, entity: l.entity, entityId: l.entityId, action: l.action, before: l.before, after: l.after, actor: null, uploadId }));
   const lq = insertLogs(sql, logs);
   if (lq) q.push(lq);

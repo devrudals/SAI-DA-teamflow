@@ -400,3 +400,16 @@ ALTER TABLE nudges ADD CONSTRAINT nudges_kind_check CHECK (kind IN ('opinion_req
 -- 예전 승인 흐름으로 들어온 업무·결정(추출 후보에서 온 것)은 AI가 정리한 것으로 표시한다(사람이 고친 것은 그대로)
 UPDATE tasks SET origin = 'ai' WHERE source_extraction_id IS NOT NULL AND origin = 'human' AND edited_by IS NULL;
 UPDATE decisions SET origin = 'ai' WHERE source_extraction_id IS NOT NULL AND origin = 'human' AND edited_by IS NULL;
+
+-- ── 리디자인 v2 P4: 바뀐 결정 [확인했어요](설계 §6.7, 머리말의 읽음 기록 예외 1) ──
+-- 사용자가 직접 누른 확인만 저장한다(결정 id, 사용자 id, 팀 id, 시각). 팀에는 "N명 중 M명"만, 누가 눌렀는지는 본인 것만 돌려준다.
+-- 팀에서 나가거나 탈퇴하면(team_members 행이 지워지면) 함께 지워진다. 결정이 지워져도 함께 지워진다. '확인은 동의가 아님'.
+CREATE TABLE IF NOT EXISTS decision_acks (
+  decision_id  uuid NOT NULL REFERENCES decisions(id) ON DELETE CASCADE,
+  team_id      uuid NOT NULL,
+  user_id      uuid NOT NULL,
+  acked_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (decision_id, user_id),
+  FOREIGN KEY (team_id, user_id) REFERENCES team_members(team_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS decision_acks_team_idx ON decision_acks (team_id, decision_id);

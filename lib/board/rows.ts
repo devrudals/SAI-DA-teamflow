@@ -35,7 +35,9 @@ export async function currentValues(entity: Entity, id: string, keys: string[]):
   const rows = await db().query(`SELECT team_id${cols.length ? ", " + cols.join(", ") : ""} FROM ${TABLE[entity]} WHERE id = $1`, [id]);
   if (!rows.length) return null;
   const r = rows[0] as Row;
-  for (const k of cols) if (r[k] instanceof Date) r[k] = COLUMNS[entity][k] === "date" ? (r[k] as Date).toISOString().slice(0, 10) : (r[k] as Date).toISOString();
+  // date 열은 드라이버가 '서버 시간대의 자정'으로 읽는다(서울 시간대에서 toISOString을 쓰면 하루 앞당겨짐) → 그 시간대의 달력 날짜로
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  for (const k of cols) if (r[k] instanceof Date) r[k] = COLUMNS[entity][k] === "date" ? ymd(r[k] as Date) : (r[k] as Date).toISOString();
   return r;
 }
 

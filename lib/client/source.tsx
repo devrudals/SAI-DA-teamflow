@@ -56,6 +56,18 @@ export function useMine() {
   return { ...teams, me, nudges, reload: async () => { await Promise.all([teams.reload(), load()]); } };
 }
 
+// 바뀐 곳 강조 기준(설계 §6.2): 브리핑이 읽은 '내 마지막 방문 시각'을 이 탭에 기억해 둔다(브리핑 뒤 방문 시각이 지금으로 바뀌어도
+// 같은 탭에서는 그 전 방문 이후 바뀐 곳을 계속 보여 줌). 서버에는 ?since= 로만 보내고 저장하지 않는다.
+const sinceKey = (teamId: string) => `saida.since.${teamId}`;
+export function rememberSince(teamId: string, lastSeenAt: string | null) {
+  try {
+    if (lastSeenAt && !sessionStorage.getItem(sinceKey(teamId))) sessionStorage.setItem(sinceKey(teamId), lastSeenAt);
+  } catch { /* 저장할 수 없으면 서버의 마지막 방문 시각을 씀 */ }
+}
+function readSince(teamId: string) {
+  try { return sessionStorage.getItem(sinceKey(teamId)); } catch { return null; }
+}
+
 // 팀 현황 한 번에
 export function useBoard(teamId: string | null) {
   const { demo } = useSource();
@@ -65,7 +77,8 @@ export function useBoard(teamId: string | null) {
   const load = useCallback(async () => {
     if (demo || !teamId) return;
     setFailed(false);
-    const r = await api<Board>(`/api/teams/${teamId}/board`);
+    const since = readSince(teamId);
+    const r = await api<Board>(`/api/teams/${teamId}/board${since ? `?since=${encodeURIComponent(since)}` : ""}`);
     if (r.body.data) setBoard(r.body.data);
     else setFailed(true);
   }, [demo, teamId]);

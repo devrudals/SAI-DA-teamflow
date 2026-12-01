@@ -145,3 +145,24 @@ export const AnswerBody = z.object({
   done: z.boolean().optional(),
   unknown: z.literal(true).optional(),
 }).refine((a) => [a.assigneeUserId, a.due, a.done, a.unknown].filter((x) => x !== undefined).length === 1, { message: "답을 하나만 골라 주세요." });
+// 리디자인 v2 P4: 팀 현황 — 바뀐 곳 강조 기준 시각, 항목 고치기·주제 합치기, 결정 바꾸기
+export const BoardQuery = z.object({ since: z.iso.datetime({ offset: true, error: "기준 시각 형식이 올바르지 않아요." }).optional() });
+const Title = (n: number) => z.string().trim().min(1, "내용을 입력해 주세요.").max(n, `${n}자까지 쓸 수 있어요.`);
+export const EditItemBody = z.discriminatedUnion("entity", [
+  z.object({ entity: z.literal("task"), id: IdSchema, set: z.object({
+    title: Title(100).optional(),
+    assigneeUserId: IdSchema.nullable().optional(),
+    due: DateSchema.nullable().optional(),
+    status: TaskStatusSchema.optional(),
+    topicId: IdSchema.nullable().optional(),
+  }).strict() }),
+  z.object({ entity: z.literal("decision"), id: IdSchema, set: z.object({
+    content: Title(300).optional(),
+    kind: z.enum(["decided", "undecided"]).optional(),
+    topicId: IdSchema.nullable().optional(),
+  }).strict() }),
+  z.object({ entity: z.literal("topic_note"), id: IdSchema, set: z.object({ content: Title(300).optional(), topicId: IdSchema.nullable().optional() }).strict() }),
+  z.object({ entity: z.literal("topic"), id: IdSchema, set: z.object({ title: Title(80).optional(), mergeInto: IdSchema.optional() }).strict() }),
+], { error: "고칠 항목(entity)은 task, decision, topic_note, topic 중 하나여야 해요." })
+  .refine((b) => Object.keys(b.set).length === 1 || (b.entity === "task" && Object.keys(b.set).length >= 1), { message: "한 번에 하나만 고쳐 주세요(업무는 여러 칸을 함께 고칠 수 있어요).", path: ["set"] });
+export const ChangeDecisionBody = z.object({ decisionId: IdSchema, content: Title(300) });

@@ -85,6 +85,13 @@ export type ChangeLogEntry = {
 export type BoardNotice = { id: string; kind: "notice" | "deadline" | "opinion_request"; title: string; body: string; author: string; createdAt: string };
 export type BoardMember = { userId: string; name: string | null; role: "leader" | "member"; isMe: boolean; consented: boolean };
 
+// P4: 프로젝트 기간(팀 시작일~종료일, 없으면 null = 정보 없음)
+export type BoardPeriod = { start: string | null; end: string | null };
+// P4: 바뀐 결정 확인(설계 §6.7). 팀에는 개수만, 누가 눌렀는지는 본인 것(mine)만.
+export type DecisionAck = { total: number; acked: number; mine: boolean };
+// P4: 대화 속 자료(링크·파일 이름). 파일 자체는 저장하지 않고 대화에 나온 글자만 모은다(설계 §6.6).
+export type Resource = { id: string; kind: "link" | "file"; label: string; url: string | null; messageId: string; sentAt: string; sender: string };
+
 // 팀 현황 한 번에 받기(팀원 모두가 보는 정보만. 개인 요청·리마인드·편지는 넣지 않는다)
 export type Board = {
   teamId: string;
@@ -97,6 +104,12 @@ export type Board = {
   decisions: BoardDecision[];
   clarifications: Clarification[];
   notices: BoardNotice[];
+  period?: BoardPeriod;
+  // 바뀐 곳 강조(설계 §6.2): 기준 시각(내 마지막 방문, 본인에게만) 이후 다른 사람·AI가 만들거나 바꾼 항목 "entity:id"
+  since?: string | null;
+  changed?: string[];
+  acks?: Record<string, DecisionAck>; // 바뀐 결정(supersedesId 있음)만
+  resources?: Resource[];
 };
 
 // ── 계산 함수(저장하지 않고 매번 계산) ──

@@ -106,6 +106,16 @@ try {
   await client.query("INSERT INTO notification_log (user_id, channel, kind, target_id, result) VALUES ($1, 'kakao_memo', 'letter', $2, 'skipped')", [b.id, m.id]);
   check("건너뜀 기록은 여러 번 허용", true);
 
+  // 바뀐 결정 확인(decision_acks): 같은 사람이 두 번 못 누름, 팀원이 아니면 저장 안 됨, 팀에서 나가면 함께 지워짐
+  const { rows: [dc] } = await client.query("INSERT INTO decisions (team_id, content, kind) VALUES ($1, '바뀐 결정', 'decided') RETURNING id", [team.id]);
+  await client.query("INSERT INTO decision_acks (decision_id, team_id, user_id) VALUES ($1, $2, $3)", [dc.id, team.id, b.id]);
+  await expectError("결정 확인은 한 사람당 한 번", "23505", "INSERT INTO decision_acks (decision_id, team_id, user_id) VALUES ($1, $2, $3)", [dc.id, team.id, b.id]);
+  await expectError("팀원이 아니면 결정 확인 저장 안 됨", "23503", "INSERT INTO decision_acks (decision_id, team_id, user_id) VALUES ($1, $2, $3)", [dc.id, team2.id, a.id]);
+  const ackCols = cols.filter((c) => c.table_name === "decision_acks").map((c) => c.column_name as string).sort();
+  check("decision_acks 열은 결정·팀·사용자·시각만", JSON.stringify(ackCols) === JSON.stringify(["acked_at", "decision_id", "team_id", "user_id"]), ackCols.join(","));
+  await client.query("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [team.id, b.id]);
+  const { rows: [ak] } = await client.query("SELECT count(*)::int AS n FROM decision_acks WHERE decision_id = $1", [dc.id]);
+  check("팀에서 나가면 결정 확인도 삭제", ak.n === 0);
   // 삭제 연쇄(이 트랜잭션에서 만든 테스트 행만 지움)
   await client.query("DELETE FROM users WHERE id = $1", [a.id]);
   const { rows: [l] } = await client.query("SELECT count(*)::int AS n FROM letters WHERE team_id = $1", [team.id]);

@@ -4,6 +4,7 @@ import { groupByTopic, isAiSummary, topicResolved, weekTodo, type BoardDecision,
 import { briefLine, myOpenTasks, weekReply, type MyNudge } from "../lib/saida/brief.ts";
 import { DEMO_BOARD, DEMO_ME_ID, DEMO_NUDGES, DEMO_TODAY } from "../lib/demo/board.ts";
 import { buildMetro, stationText, stressBoard } from "../lib/model/metro.ts";
+import { attachResources, changedStations, extractResources, initial, meetingAgenda, peopleView, periodView } from "../lib/model/team-view.ts";
 
 const tests: [string, () => void][] = [];
 const t = (n: string, f: () => void) => tests.push([n, f]);
@@ -96,6 +97,64 @@ t("노선도: 주제 10개·역 50개도 줄 10개·역 50개로 만들어짐", 
   const m = buildMetro(stressBoard(10, 50), "2026-11-20");
   assert.equal(m.lines.length, 10);
   assert.equal(m.stationCount, 50);
+});
+
+t("대화 속 자료: 링크·파일 이름만 뽑고 카톡 파일 줄 머리·문장 부호는 뺀다", () => {
+  const r = extractResources([
+    { id: "a", sentAt: "2026-11-27T10:00:00Z", sender: "도윤", text: "여기요 https://docs.example.com/x?y=1, 확인해 주세요" },
+    { id: "b", sentAt: "2026-11-27T11:00:00Z", sender: "서준", text: "파일: 2MB 회의록 최종.pdf" },
+    { id: "c", sentAt: "2026-11-27T12:00:00Z", sender: "유나", text: "발표_v2.pptx 올렸어요. 오후 3.5시간 회의" },
+    { id: "d", sentAt: "2026-11-27T13:00:00Z", sender: "민재", text: "점수는 3.5점이에요" },
+  ]);
+  assert.deepEqual(r.map((x) => [x.kind, x.label]), [["file", "발표_v2.pptx"], ["file", "회의록 최종.pdf"], ["link", "docs.example.com/x"]]);
+  assert.equal(r.find((x) => x.kind === "link")!.url, "https://docs.example.com/x?y=1");
+});
+t("자료 붙이기: 근거 메시지면 그 역, 아니면 30분 안 가장 가까운 역, 그 밖은 주제 없이", () => {
+  const ev = (id: string, at: string) => ({ messageId: id, sentAt: at, sender: "s", text: "t" });
+  const m = buildMetro({ topics: [topic("p1")], tasks: [task("a", { evidence: [ev("m1", "2026-11-27T10:00:00Z")] })], decisions: [] }, today);
+  const res = (id: string, mid: string, at: string) => ({ id, kind: "link" as const, label: id, url: null, messageId: mid, sentAt: at, sender: "s" });
+  const a = attachResources(m, [res("r1", "m1", "2026-11-27T10:00:00Z"), res("r2", "x", "2026-11-27T10:20:00Z"), res("r3", "y", "2026-11-27T12:00:00Z")]);
+  assert.deepEqual(a.byStation.get("t:a")!.map((x) => [x.r.id, x.near]), [["r1", false], ["r2", true]]);
+  assert.deepEqual(a.loose.map((x) => x.id), ["r3"]);
+});
+t("바뀐 곳 강조: change_log 키 → 역 ID·줄", () => {
+  const m = buildMetro(DEMO_BOARD, DEMO_TODAY);
+  const c = changedStations(m, ["decision:D-05", "task:TK-04", "topic_note:NT-p2", "task:없는것"]);
+  assert.deepEqual([...c.stations].sort(), ["d:D-05", "n:NT-p2", "t:TK-04"]);
+  assert.equal(c.lines.size, 2);
+});
+t("기간 막대: 정보 없음·진행 중·시작 전·종료 후", () => {
+  assert.equal(periodView({ start: null, end: "2026-12-12" }, today).known, false);
+  const p = periodView({ start: "2026-11-02", end: "2026-12-12" }, today);
+  assert.ok(p.known && p.state === "during" && p.left === 14 && Math.round(p.pct) === 65);
+  const b = periodView({ start: "2026-12-01", end: "2026-12-12" }, today);
+  assert.ok(b.known && b.state === "before" && b.pct === 0);
+  const e = periodView({ start: "2026-11-01", end: "2026-11-20" }, today);
+  assert.ok(e.known && e.state === "after" && e.pct === 100);
+});
+t("이니셜: 세 글자 한글 이름은 이름 첫 글자", () => {
+  assert.equal(initial("김하늘"), "하");
+  assert.equal(initial("민재"), "민");
+  assert.equal(initial("alex"), "A");
+  assert.equal(initial(null), "?");
+});
+t("사람별 보기: 맡은 일·상태 개수만(대화량·접속 정보 없음), 팀 참여 순서, 담당 없음은 따로", () => {
+  const rows = peopleView(DEMO_BOARD);
+  assert.deepEqual(rows.map((r) => r.name), ["김하늘", "박서준", "이도윤", "최유나", "정민재", "담당 확인 필요"]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ["counts", "isMe", "name", "tasks", "userId"]);
+  assert.deepEqual(rows[0].counts, { planned: 1, in_progress: 1, done: 0, needs_check: 0 });
+  assert.equal(rows.at(-1)!.tasks[0].title, "중간 보고서 참고문헌 정리");
+});
+t("회의 안건: 쟁점·확인 필요·3일 안 마감만, 없는 항목은 만들지 않음", () => {
+  const a = meetingAgenda(DEMO_BOARD, DEMO_TODAY);
+  assert.ok(a.text.includes("설문 배포 채널") && a.text.includes("발표자 (1명 또는 2명)"));
+  assert.ok(a.text.includes("중간 보고서 참고문헌 정리: 담당자 확인") && a.text.includes("프로토타입 화면 시안: 마감 확인"));
+  assert.ok(a.text.includes("경쟁 서비스 조사 정리: 11/29 D-1") && a.text.includes("인터뷰 대상자 섭외: 12/1 D-3"));
+  assert.ok(!a.text.includes("발표 자료 3~5장"), "5일 뒤 마감은 넣지 않음");
+  assert.equal(a.count, 7);
+  const empty = meetingAgenda({ teamName: "팀", topics: [], tasks: [], decisions: [], clarifications: [] }, today);
+  assert.equal(empty.count, 0);
+  assert.ok(empty.text.includes("없어요"));
 });
 
 let pass = 0;

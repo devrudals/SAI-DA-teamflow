@@ -2,7 +2,7 @@
 // 외부 호출 없음(scripts/test-saida-brief.ts에서 바로 테스트).
 import { daysUntil, type BoardTask } from "../model/board.ts";
 
-export type MyNudge = { id: string; kind: string; topic: string; body: string; createdAt: string };
+export type MyNudge = { id: string; kind: string; topic: string; body: string; createdAt: string; linkPath?: string | null };
 
 // 내 업무: 담당이 나이고 끝나지 않은 것
 export const myOpenTasks = (tasks: BoardTask[], myId: string) => tasks.filter((t) => t.assignee?.userId === myId && t.status !== "done");

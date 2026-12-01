@@ -2,6 +2,7 @@
 // 실제 사람·대화가 아니다. 화면은 정식 화면과 같은 부품을 쓰고, 저장·발송은 잠근다.
 import type { Board, BoardDecision, BoardTask, EvidenceMsg, PersonRef, Topic } from "../model/board.ts";
 import type { MyNudge } from "../saida/brief.ts";
+import { extractResources } from "../model/team-view.ts";
 
 export const DEMO_TODAY = "2026-11-28";
 export const DEMO_ME_ID = "m1";
@@ -57,6 +58,13 @@ const decisions: BoardDecision[] = [
 
 const memberOptions = Object.values(P).map((p) => ({ value: p.userId, label: p.name }));
 
+// 대화 속 자료(설계 §6.6): 예시 대화에 나온 링크·파일 이름(주소는 예시용 example.com)
+const resourceMsgs = [
+  { id: "M-0467", sentAt: "2026-11-27T18:52:00+09:00", sender: "하늘", text: "설문 문항 초안 올려요. 파일: 48KB 설문문항_초안.docx" },
+  { id: "M-0471", sentAt: "2026-11-27T19:04:00+09:00", sender: "도윤", text: "조사 중간본은 여기 둘게요 https://docs.example.com/saida-compare" },
+  { id: "M-0301", sentAt: "2026-11-21T18:40:00+09:00", sender: "서준", text: "회의록 단톡방에 올렸어요 파일: 1.2MB 주제선정_회의록.pdf" },
+];
+
 export const DEMO_BOARD: Board = {
   teamId: "T-demo",
   teamName: "생성형AI 7조 (예시)",
@@ -75,10 +83,16 @@ export const DEMO_BOARD: Board = {
     { id: "N-02", kind: "opinion_request", title: "전체 의견 요청: 설문 배포 채널", body: "에브리타임과 학과 단톡방 중 어디가 좋을지 의견을 남겨 주세요.", author: "박서준", createdAt: "2026-11-27T20:00:00+09:00" },
     { id: "N-03", kind: "notice", title: "화요일 회의 안건", body: "설문 문항 검토, 발표자 정하기", author: "박서준", createdAt: "2026-11-27T19:30:00+09:00" },
   ],
+  period: { start: "2026-11-02", end: "2026-12-12" },
+  since: "2026-11-27T12:00:00+09:00",
+  changed: ["decision:D-05", "task:TK-04", "topic_note:NT-p2", "topic_note:NT-s2", "decision:D-03"],
+  acks: { "D-05": { total: 5, acked: 3, mine: false } },
+  resources: extractResources(resourceMsgs),
 };
 
 // 본인(김하늘)에게만 보이는 개인 요청·리마인드
 export const DEMO_NUDGES: MyNudge[] = [
   { id: "NG-01", kind: "opinion_request", topic: "발표자 정하기", body: "(논의 후) 의견을 주세요! 어제 발표자를 1명으로 할지 2명으로 할지 이야기가 오갔어요.", createdAt: "2026-11-28T09:10:00+09:00" },
+  { id: "NG-03", kind: "decision_changed", topic: "정기 회의를 수요일 저녁 9시로 옮김", body: "결정이 바뀌었어요. 팀 현황에서 확인하고 [확인했어요]를 눌러 주세요. 확인은 동의가 아니에요.", createdAt: "2026-11-28T09:05:00+09:00", linkPath: "/team?station=d:D-05" },
   { id: "NG-02", kind: "deadline_reminder", topic: "설문조사 문항 초안 작성", body: "11/30(일) 마감인 내 업무예요.", createdAt: "2026-11-28T09:00:00+09:00" },
 ];

@@ -1,36 +1,82 @@
 "use client";
 
-// 팀 현황(팀원 모두가 보는 정보): 이번 주 할 일 → 주제별 흐름 → 확인 필요 → 팀 공지.
+// 팀 현황(설계 §6, 팀원 모두가 보는 정보): 프로젝트 기간 → 바뀐 결정 확인 → 이번 주 할 일 → [노선도 | 사람별 | 대화 속 자료] → 확인 필요 → 팀 공지.
 // 넓은 화면 사이다 화면의 오른쪽 칸과 /team이 같이 쓴다. 개인 요청·리마인드·편지는 여기 없다.
-// 14- R1: 새 타입(Board)으로 그리기까지. 고치기·되돌리기·바뀐 칸 강조는 R3·R4에서 붙인다.
+// 역을 누르면 역 상세(근거·자료·AI 정리·고치기·되돌리기). 바뀐 곳(내 마지막 방문 이후, 브리핑과 같은 기준)과 방금 정리한 파일의 칸을 반짝 표시한다.
 import Link from "next/link";
-import { createContext, useContext, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, json } from "@/lib/client/teams";
 import { Badge, Meta, Missing, StatusBadge } from "@/components/ui";
 import { StatusFigure } from "@/components/Saida";
+import { Metro } from "@/components/team/Metro";
+import { AckBlock, ResourceList, StationDetail, type BoardActions } from "@/components/team/StationDetail";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { boardIsEmpty, groupByTopic, isAiSummary, weekTodo, type Board, type BoardTask, type EvidenceMsg, type Provenance, type TopicGroup } from "@/lib/model/board";
+import { boardIsEmpty, weekTodo, type Board, type BoardTask } from "@/lib/model/board";
+import { buildMetro, type Station } from "@/lib/model/metro";
+import { attachResources, changedStations, initial, meetingAgenda, peopleView, periodView } from "@/lib/model/team-view";
 import { dDayLabel } from "@/lib/saida/brief";
 import { useSource } from "@/lib/client/source";
+import { useDemoScene } from "@/lib/client/demo-scene";
 
 const NOTICE_LABEL = { notice: "공지", deadline: "마감 리마인드", opinion_request: "전체 의견 요청" } as const;
+const STATUS_WORD = { planned: "예정", in_progress: "진행 중", done: "해결", needs_check: "확인 필요" } as const;
+type View = "metro" | "people" | "resources";
 
-// standalone: /team처럼 이 패널이 화면 전체일 때 제목을 h1로 쓴다
-// 방금 정리한 업로드(바뀐 칸 강조)와 되돌린 뒤 다시 불러오기를 안쪽 부품에 넘긴다
-const Ctx = createContext<{ teamId: string; fresh: string | null; onChanged?: () => Promise<void> }>({ teamId: "", fresh: null });
+// standalone: /team처럼 이 패널이 화면 전체일 때 제목을 h1로 쓴다. highlightUpload: 방금 정리한 업로드(바뀐 칸 강조)
+export function TeamPanel({ board, today, figure = true, compact = false, standalone = false, highlightUpload = null, onChanged, openStation, children }: {
+  board: Board; today: string; figure?: boolean; compact?: boolean; standalone?: boolean; highlightUpload?: string | null;
+  onChanged?: () => Promise<void>; openStation?: string | null; children?: React.ReactNode;
+}) {
+  const { base, demo } = useSource();
+  const scene = useDemoScene();
+  const [view, setView] = useState<View>("metro");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [agenda, setAgenda] = useState(false);
 
-export function TeamPanel({ board, today, figure = true, compact = false, standalone = false, highlightUpload = null, onChanged, children }: { board: Board; today: string; figure?: boolean; compact?: boolean; standalone?: boolean; highlightUpload?: string | null; onChanged?: () => Promise<void>; children?: React.ReactNode }) {
-  return <Ctx.Provider value={{ teamId: board.teamId, fresh: highlightUpload, onChanged }}><Panel board={board} today={today} figure={figure} compact={compact} standalone={standalone}>{children}</Panel></Ctx.Provider>;
-}
+  const metro = useMemo(() => buildMetro(board, today), [board, today]);
+  const attached = useMemo(() => attachResources(metro, board.resources ?? []), [metro, board.resources]);
+  const changed = useMemo(() => changedStations(metro, board.changed), [metro, board.changed]);
+  const highlight = useMemo(() => {
+    const set = new Set(changed.stations);
+    if (highlightUpload) for (const l of metro.lines) for (const s of l.stations) if (s.prov.uploadId === highlightUpload) set.add(s.id);
+    return set;
+  }, [changed, highlightUpload, metro]);
 
-function Panel({ board, today, figure, compact, standalone, children }: { board: Board; today: string; figure: boolean; compact: boolean; standalone: boolean; children?: React.ReactNode }) {
-  const { base } = useSource();
+  // 개인 요청의 링크(/team?station=d:…)로 들어오면 그 역을 바로 연다
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 주소로 받은 역을 처음 한 번 연다
+    if (openStation) setSelected(openStation);
+  }, [openStation]);
+
+  const actions: BoardActions = useMemo(() => {
+    const call = async (path: string, init: RequestInit) => {
+      const r = await api(path, init);
+      if (r.http >= 200 && r.http < 300) { await onChanged?.(); return null; }
+      return r.body.message;
+    };
+    return {
+      demo: demo && !scene,
+      edit: (body) => call(`/api/teams/${board.teamId}/items`, json("PATCH", body)),
+      revert: (entity, id) => call(`/api/teams/${board.teamId}/revert`, json("POST", { entity, id })),
+      changeDecision: (decisionId, content) => call(`/api/teams/${board.teamId}/items`, json("POST", { decisionId, content })),
+      ack: async (decisionId, on) => {
+        if (scene) { scene.ack(decisionId, on); return null; }
+        if (demo) return "예시 화면에서는 저장하지 않아요.";
+        return call(`/api/decisions/${decisionId}/ack`, { method: on ? "POST" : "DELETE" });
+      },
+    };
+  }, [board.teamId, demo, onChanged, scene]);
+
+  const station: Station | null = selected ? metro.lines.flatMap((l) => l.stations).find((s) => s.id === selected) ?? null : null;
+  const line = station ? metro.lines.find((l) => l.stations.some((s) => s.id === station.id)) ?? null : null;
+  const close = useCallback(() => setSelected(null), []);
 
   if (boardIsEmpty(board)) {
     const text = board.lastUploadAt ? "올라온 대화를 정리하는 중이거나, 정리할 내용이 아직 없어요." : "대화 파일을 건네주시면 주제별로 정리해 둘게요.";
     return (
       <section className="panel" aria-labelledby="board-title">
         <PanelHead board={board} standalone={standalone} />
+        <PeriodBar board={board} today={today} />
         {figure ? (
           <StatusFigure mood="sleep" size={56}><p>아직 정리된 내용이 없어요.</p><p className="muted small">{text}</p></StatusFigure>
         ) : <p className="muted">아직 정리된 내용이 없어요. {text}</p>}
@@ -45,40 +91,84 @@ function Panel({ board, today, figure, compact, standalone, children }: { board:
   }
 
   const todo = weekTodo(board.tasks, today);
-  const groups = groupByTopic(board);
-  const open = groups.filter((g) => !g.resolved);
-  const resolved = groups.filter((g) => g.resolved);
   const checks = board.clarifications.filter((c) => c.status === "open");
+  const changedDecisions = board.decisions.filter((d) => d.supersedesId && board.acks?.[d.id]).slice(0, 5);
+  const newCount = changed.stations.size + (board.changed ?? []).filter((k) => k.startsWith("notice:")).length;
 
   return (
     <section className={`panel ${compact ? "panel-compact" : ""}`} aria-labelledby="board-title">
-      <PanelHead board={board} standalone={standalone} />
+      <PanelHead board={board} standalone={standalone}>
+        <button type="button" className="btn btn-ghost btn-sm" aria-expanded={agenda} onClick={() => setAgenda((v) => !v)}>회의 안건 만들기</button>
+      </PanelHead>
+      {agenda && <AgendaBox board={board} today={today} onClose={() => setAgenda(false)} />}
+
+      <PeriodBar board={board} today={today} />
+
+      {newCount > 0 && (
+        <p className="changed-note small" role="status">지난번 이후 바뀐 곳 <b className="num">{newCount}</b>개를 <span className="glow-sample" aria-hidden="true" />반짝 표시했어요.</p>
+      )}
+
+      {changedDecisions.length > 0 && (
+        <div className="board-block">
+          <h3 className="board-h">바뀐 결정 <span className="muted small">{changedDecisions.length}개</span></h3>
+          <ul className="changed-list">
+            {changedDecisions.map((d) => {
+              const before = board.decisions.find((x) => x.id === d.supersedesId);
+              return (
+                <li key={d.id} className="changed-row">
+                  <button type="button" className="link-button changed-title" onClick={() => setSelected(`d:${d.id}`)}>◇ {d.content}</button>
+                  {before && <p className="small muted">바뀌기 전: {before.content}</p>}
+                  <AckBlock ack={board.acks![d.id]} decisionId={d.id} actions={actions} />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       <div className="board-block">
         <h3 className="board-h">이번 주 할 일 <span className="muted small">{todo.length}개</span></h3>
         {todo.length === 0 ? <p className="muted small">이번 주에 마감인 일은 없어요.</p> : (
           <ul className="todo-list">
-            {todo.map((t) => <TodoRow key={t.id} t={t} today={today} />)}
+            {todo.map((t) => <TodoRow key={t.id} t={t} today={today} fresh={highlight.has(`t:${t.id}`)} onOpen={() => setSelected(`t:${t.id}`)} />)}
           </ul>
         )}
       </div>
 
-      {open.map((g) => <TopicCard key={g.topic?.id ?? "loose"} g={g} today={today} />)}
+      <div className="board-block">
+        <div className="view-tabs" role="tablist" aria-label="팀 현황 보기">
+          {([["metro", "주제별 노선도"], ["people", "사람별"], ["resources", `대화 속 자료 ${board.resources?.length ?? 0}`]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" id={`vt-${k}`} aria-controls={`vp-${k}`} aria-selected={view === k} tabIndex={view === k ? 0 : -1} className={`view-tab ${view === k ? "is-on" : ""}`}
+              onClick={() => setView(k)}
+              onKeyDown={(e) => {
+                const order: View[] = ["metro", "people", "resources"];
+                const i = order.indexOf(view);
+                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                  const next = order[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3];
+                  setView(next);
+                  document.getElementById(`vt-${next}`)?.focus();
+                }
+              }}>{l}</button>
+          ))}
+        </div>
+        <div role="tabpanel" id={`vp-${view}`} aria-labelledby={`vt-${view}`}>
+          {view === "metro" && <Metro metro={metro} today={today} onSelect={(s) => setSelected(s.id)} highlight={highlight} changedLines={changed.lines} resourceCount={attached.byStation} />}
+          {view === "people" && <PeopleView board={board} today={today} onOpen={(id) => setSelected(`t:${id}`)} />}
+          {view === "resources" && <ResourcesView board={board} metro={metro} attached={attached} />}
+        </div>
+      </div>
 
       {checks.length > 0 && (
         <div className="board-block">
           <h3 className="board-h">확인 필요 <span className="muted small">{checks.length}개</span></h3>
           <ul className="bullet small">
-            {checks.map((c) => <li key={c.id}>{c.taskTitle}: {c.field === "done" ? "끝났는지 분명하지 않아요" : `${c.field === "assignee" ? "담당자" : "마감"}${c.reason === "conflict" ? "가 대화에서 서로 달라요" : c.reason === "unknown_name" ? "가 팀원과 연결되지 않았어요" : "가 대화에 없어요"}`}</li>)}
+            {checks.map((c) => (
+              <li key={c.id}>
+                <button type="button" className="link-button" onClick={() => setSelected(`t:${c.taskId}`)}>{c.taskTitle}</button>: {c.field === "done" ? "끝났는지 분명하지 않아요" : `${c.field === "assignee" ? "담당자" : "마감"}${c.reason === "conflict" ? "가 대화에서 서로 달라요" : c.reason === "unknown_name" ? "가 팀원과 연결되지 않았어요" : "가 대화에 없어요"}`}
+              </li>
+            ))}
           </ul>
         </div>
-      )}
-
-      {resolved.length > 0 && (
-        <details className="more resolved">
-          <summary>해결됨 {resolved.length}개</summary>
-          {resolved.map((g) => <TopicCard key={g.topic?.id ?? "loose"} g={g} today={today} />)}
-        </details>
       )}
 
       <div className="board-block">
@@ -86,7 +176,7 @@ function Panel({ board, today, figure, compact, standalone, children }: { board:
         {board.notices.length === 0 ? <p className="muted small">아직 팀 공지가 없어요.</p> : (
           <ul className="list">
             {board.notices.slice(0, compact ? 3 : 10).map((n) => (
-              <li key={n.id} className="notice-row">
+              <li key={n.id} className={`notice-row ${(board.changed ?? []).includes(`notice:${n.id}`) ? "is-new" : ""}`}>
                 <Badge tone={n.kind === "deadline" ? "warning" : n.kind === "opinion_request" ? "primary" : "neutral"}>{NOTICE_LABEL[n.kind]}</Badge>
                 <div>
                   <p className="task-title">{n.title}</p>
@@ -100,118 +190,145 @@ function Panel({ board, today, figure, compact, standalone, children }: { board:
         {children}
       </div>
       <FutureNote />
+
+      <StationDetail station={station} line={line} board={board} today={today} resources={station ? attached.byStation.get(station.id) ?? [] : []}
+        ack={station?.ref.entity === "decision" ? board.acks?.[station.ref.id] : undefined} actions={actions} onClose={close} />
     </section>
   );
 }
 
-function PanelHead({ board, standalone }: { board: Board; standalone: boolean }) {
+function PanelHead({ board, standalone, children }: { board: Board; standalone: boolean; children?: React.ReactNode }) {
   const H = standalone ? "h1" : "h2";
   return (
     <header className="panel-head">
-      <H id="board-title" className="panel-title">팀 현황</H>
-      <p className="muted small"><Meta items={[board.teamName, board.lastUploadAt && `마지막 파일 ${formatDateTime(board.lastUploadAt)}`]} /></p>
+      <div>
+        <H id="board-title" className="panel-title">팀 현황</H>
+        <p className="muted small"><Meta items={[board.teamName, board.lastUploadAt ? `마지막 파일 ${formatDateTime(board.lastUploadAt)}` : "건넨 파일 없음"]} /></p>
+      </div>
+      {children}
     </header>
   );
 }
 
-function TodoRow({ t, today }: { t: BoardTask; today: string }) {
-  const label = dDayLabel(t.due, today);
-  const { fresh } = useContext(Ctx);
+// 프로젝트 기간 막대(§6.3): 시작일~종료일, 오늘 위치, 남은 할 일·확인 필요 수
+function PeriodBar({ board, today }: { board: Board; today: string }) {
+  const p = periodView(board.period, today);
+  const left = board.tasks.filter((t) => t.status !== "done").length;
+  const checks = board.clarifications.filter((c) => c.status === "open").length;
+  const label = !p.known ? "프로젝트 기간 정보 없음"
+    : p.state === "before" ? `시작 ${-p.elapsedDays}일 전` : p.state === "after" ? `종료 후 ${-p.left}일` : p.left === 0 ? "오늘 종료" : `종료까지 ${p.left}일`;
   return (
-    <li className={`todo-row ${fresh && t.uploadId === fresh ? "is-new" : ""}`}>
+    <div className="period">
+      <div className="period-top">
+        <p className="period-label"><strong>{label}</strong></p>
+        <p className="small"><Meta items={[<>남은 할 일 <b className="num">{left}</b>개</>, <>확인 필요 <b className="num">{checks}</b>개</>]} /></p>
+      </div>
+      {p.known ? (
+        <>
+          <div className="period-track" role="img" aria-label={`프로젝트 기간 ${formatDate(p.start)}부터 ${formatDate(p.end)}까지, 오늘은 ${Math.round(p.pct)}% 지점`}>
+            <span className="period-fill" style={{ width: `${p.pct}%` }} />
+            <span className="period-today" style={{ left: `${p.pct}%` }} aria-hidden="true" />
+          </div>
+          <p className="period-ends small muted" aria-hidden="true"><span>{formatDate(p.start)}</span><span>{formatDate(p.end)}</span></p>
+        </>
+      ) : <p className="small muted">팀 관리에서 시작일·종료일을 정하면 오늘 위치를 보여 줘요.</p>}
+    </div>
+  );
+}
+
+function TodoRow({ t, today, fresh, onOpen }: { t: BoardTask; today: string; fresh: boolean; onOpen: () => void }) {
+  const label = dDayLabel(t.due, today);
+  return (
+    <li className={`todo-row ${fresh ? "is-new" : ""}`}>
       <span className={`dday ${label === "오늘" || label.startsWith("D+") ? "is-urgent" : ""}`}>{label}</span>
-      <span className="todo-title">{t.title}</span>
-      <span className="todo-who small">{t.assignee ? t.assignee.name : <Missing kind="check" />}</span>
+      <button type="button" className="todo-title link-button" onClick={onOpen}>{t.title}</button>
+      <span className="todo-who small">
+        {t.status === "needs_check" || !t.assignee ? <Missing kind="check" /> : null}
+        {t.assignee ? <span className="initial" title={t.assignee.name} aria-hidden="true">{initial(t.assignee.name)}</span> : null}
+        {t.assignee && <span className="sr-only">담당 {t.assignee.name}</span>}
+      </span>
     </li>
   );
 }
 
-function AiMark({ p }: { p: Provenance }) {
-  if (isAiSummary(p)) return <span className="ai-mark" title="대화를 근거로 AI가 정리했어요">AI 정리</span>;
-  if (p.editedBy) return <span className="muted small">{p.editedBy.name} 님이 고침</span>;
-  return null;
-}
-
-function Evidence({ items }: { items: EvidenceMsg[] }) {
-  if (!items.length) return null;
+// 사람별 보기(§6.5): 맡은 일과 상태만. 대화량·접속 기록·점수·순위 없음
+function PeopleView({ board, today, onOpen }: { board: Board; today: string; onOpen: (taskId: string) => void }) {
+  const rows = peopleView(board);
   return (
-    <details className="evidence">
-      <summary>근거 {items.length}</summary>
-      <ul>
-        {items.map((e) => (
-          <li key={e.messageId}>
-            <p className="evidence-text">&ldquo;{e.text}&rdquo;</p>
-            <p className="evidence-meta"><Meta items={[e.sender, formatDateTime(e.sentAt)]} /></p>
+    <div className="people">
+      <p className="small muted">맡은 일과 상태만 보여 줘요. 대화량·접속 기록은 쓰지 않고 점수나 순위도 매기지 않아요.</p>
+      <ul className="people-list">
+        {rows.map((r) => (
+          <li key={r.userId ?? "none"} className="person">
+            <p className="person-head">
+              <span className="initial" aria-hidden="true">{r.userId ? initial(r.name) : "?"}</span>
+              <strong>{r.name}{r.isMe ? " (나)" : ""}</strong>
+              <span className="small muted"><Meta items={(["planned", "in_progress", "done", "needs_check"] as const).filter((k) => r.counts[k]).map((k) => `${STATUS_WORD[k]} ${r.counts[k]}`)} /></span>
+            </p>
+            {r.tasks.length === 0 ? <p className="small muted">맡은 일이 없어요.</p> : (
+              <ul className="person-tasks">
+                {r.tasks.map((t) => (
+                  <li key={t.id}>
+                    <button type="button" className="link-button" onClick={() => onOpen(t.id)}>{t.title}</button>
+                    <StatusBadge status={t.status} />
+                    <span className="small muted num">{t.due ? (t.status === "done" ? formatDate(t.due) : dDayLabel(t.due, today)) : "마감 미정"}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
-    </details>
+    </div>
   );
 }
 
-// 주제 한 장: 논의 → 쟁점 → 결정 → 다음 할 일
-function TopicCard({ g, today }: { g: TopicGroup; today: string }) {
-  const issues = g.decisions.filter((d) => d.kind === "undecided");
-  const decided = g.decisions.filter((d) => d.kind === "decided");
-  const { fresh } = useContext(Ctx);
-  const isFresh = (p: Provenance) => !!fresh && p.uploadId === fresh;
+// 대화 속 자료(§6.6): 링크·파일 이름을 주제별로. 파일 자체는 저장하지 않는다
+function ResourcesView({ board, metro, attached }: { board: Board; metro: ReturnType<typeof buildMetro>; attached: ReturnType<typeof attachResources> }) {
+  const all = board.resources ?? [];
+  if (!all.length) return <p className="small muted">대화에서 공유된 링크나 파일 이름이 아직 없어요.</p>;
   return (
-    <article className={`topic-card ${g.resolved ? "is-resolved" : ""}`}>
-      <header className="topic-head">
-        <h3 className="topic-title">{g.topic?.title ?? "주제 없이 정리된 항목"}</h3>
-        {g.resolved ? <Badge tone="success">해결됨</Badge> : g.topic && <AiMark p={g.topic} />}
-      </header>
-      <ol className="flow">
-        {g.topic?.discussion && (
-          <li className="flow-step"><span className="flow-label">논의</span><div><p>{g.topic.discussion}</p><Evidence items={g.topic.evidence} /></div></li>
-        )}
-        {issues.map((d) => (
-          <li key={d.id} className={`flow-step ${isFresh(d) ? "is-new" : ""}`}><span className="flow-label is-issue">쟁점</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} entity="decision" id={d.id} /></div></li>
-        ))}
-        {decided.map((d) => (
-          <li key={d.id} className={`flow-step ${isFresh(d) ? "is-new" : ""}`}><span className="flow-label is-decided">결정</span><div><p>{d.content}</p><FlowMeta p={d} ev={d.evidence} entity="decision" id={d.id} /></div></li>
-        ))}
-        {g.tasks.map((t) => (
-          <li key={t.id} className={`flow-step ${isFresh(t) ? "is-new" : ""}`}>
-            <span className="flow-label is-task">할 일</span>
-            <div>
-              <p>{t.title} <StatusBadge status={t.status} /></p>
-              <p className="muted small">
-                <Meta items={[
-                  t.assignee ? t.assignee.name : <Missing kind="check" />,
-                  t.due ? (t.status === "done" ? formatDate(t.due) : `${formatDate(t.due)} (${dDayLabel(t.due, today)})`) : <Missing kind="check" />,
-                  t.dueComputed && "상대 날짜로 계산",
-                  t.assignedBy && `${t.assignedBy.name} 님이 담당을 정함`,
-                ]} />
-              </p>
-              <FlowMeta p={t} ev={t.status === "done" && t.doneEvidence.length ? t.doneEvidence : t.evidence} entity="task" id={t.id} />
-            </div>
-          </li>
-        ))}
-      </ol>
-    </article>
+    <div className="resources">
+      <p className="small muted">대화에 나온 링크와 파일 이름만 모았어요. 파일은 저장하지 않아요.</p>
+      {metro.lines.filter((l) => attached.byLine.get(l.key)?.length).map((l) => (
+        <section key={l.key} aria-label={l.title}>
+          <h4 className="metro-vtitle">{l.title}</h4>
+          <ResourceList items={attached.byLine.get(l.key)!} />
+        </section>
+      ))}
+      {attached.loose.length > 0 && (
+        <section aria-label="주제를 찾지 못한 자료">
+          <h4 className="metro-vtitle">주제를 찾지 못한 자료</h4>
+          <ResourceList items={attached.loose} />
+        </section>
+      )}
+    </div>
   );
 }
 
-function FlowMeta({ p, ev, entity, id }: { p: Provenance; ev: EvidenceMsg[]; entity: "task" | "decision"; id: string }) {
-  return <div className="flow-meta"><AiMark p={p} /><Evidence items={ev} />{(p.uploadId || p.editedBy) && <RevertButton entity={entity} id={id} />}</div>;
-}
-
-// 항목 되돌리기(마지막 변경 하나 취소, 기록이 남고 다시 되돌릴 수 있음). 예시 화면에서는 보이지 않음
-function RevertButton({ entity, id }: { entity: "task" | "decision"; id: string }) {
-  const { demo } = useSource();
-  const { teamId, onChanged } = useContext(Ctx);
-  const [msg, setMsg] = useState("");
-  if (demo || !onChanged) return null;
+// 회의 안건 초안(§4.7): 쟁점·확인 필요·마감 임박 항목으로만. 고친 뒤 복사해 단톡방에 붙여 넣는다. 결정은 사람이 회의에서
+function AgendaBox({ board, today, onClose }: { board: Board; today: string; onClose: () => void }) {
+  const draft = useMemo(() => meetingAgenda(board, today), [board, today]);
+  const [text, setText] = useState(draft.text);
+  const [copied, setCopied] = useState("");
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setCopied("복사했어요. 단톡방에 붙여 넣어 주세요."); }
+    catch { setCopied("복사하지 못했어요. 글을 직접 선택해 복사해 주세요."); }
+  }
   return (
-    <>
-      <button type="button" className="link-button revert-link" onClick={async () => {
-        const r = await api(`/api/teams/${teamId}/revert`, json("POST", { entity, id }));
-        if (r.http === 200) await onChanged();
-        else setMsg(r.body.message);
-      }}>되돌리기</button>
-      {msg && <span className="small give-msg is-warn" role="alert">{msg}</span>}
-    </>
+    <div className="agenda">
+      <label className="field" htmlFor="agenda-text">
+        <span className="field-label">회의 안건 초안 <span className="muted small">항목 {draft.count}개</span></span>
+        <textarea id="agenda-text" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(14, text.split("\n").length + 1)} />
+      </label>
+      <p className="field-help">팀 현황의 쟁점·확인 필요·{3}일 안 마감인 일로만 만들었어요. 결정은 회의에서 사람이 해요.</p>
+      <div className="btn-row">
+        <button type="button" className="btn btn-primary btn-sm" onClick={copy}>복사</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setText(draft.text)}>처음 초안으로</button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>닫기</button>
+      </div>
+      {copied && <p className="small" role="status">{copied}</p>}
+    </div>
   );
 }
 

@@ -6,7 +6,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUp, Bell, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Bell, Repeat, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
 import { LiveSaida } from "@/components/saida/LiveSaida";
 import { api, json } from "@/lib/client/teams";
 import { armSound, play, setSoundOn, soundOn } from "@/lib/client/sound";
@@ -16,7 +16,7 @@ import { TeamPanel } from "@/components/team/TeamPanel";
 import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
 import type { Board, Clarification } from "@/lib/model/board";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
-import { useBoard, useMine, useSource, useToday } from "@/lib/client/source";
+import { rememberSince, useBoard, useMine, useSource, useToday } from "@/lib/client/source";
 import { boardIsEmpty, weekTodo } from "@/lib/model/board";
 import { briefLine, myOpenTasks, weekReply } from "@/lib/saida/brief";
 import { formatDateTime } from "@/lib/format";
@@ -76,6 +76,7 @@ type Item = {
 };
 
 const MAX_LEN = 1000;
+const NUDGE_LABEL: Record<string, string> = { opinion_request: "의견 요청", deadline_reminder: "리마인드", self_reminder: "나에게 리마인드", assignment: "맡은 일", decision_changed: "바뀐 결정", status_check: "상태 확인 요청" };
 const MAX_KEPT = 40;
 const PROPOSAL_LINK: Record<string, string> = { letter_draft: "/letters/new?draft=", task_change: "/home?give=1", reminder: "/letters" };
 
@@ -187,16 +188,21 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     if (demo) {
       setBrief({ firstVisit: false, lastSeenAt: `${DEMO_TODAY}T00:00:00+09:00`, changed: 3, myDueToday: mine.filter((t) => t.due === today).length });
     } else {
-      api<BriefData>(`/api/teams/${board.teamId}/brief`).then((r) => {
-        if (r.body.data) setBrief(r.body.data);
-        api(`/api/teams/${board.teamId}/brief`, { method: "POST" });
+      api<BriefData>(`/api/teams/${board.teamId}/brief`).then(async (r) => {
+        if (r.body.data) {
+          setBrief(r.body.data);
+          // 바뀐 곳 강조 기준(브리핑과 같은 '지난번 방문')을 이 탭에 기억하고 팀 현황을 그 기준으로 다시 불러온다
+          rememberSince(board.teamId, r.body.data.lastSeenAt);
+        }
+        await api(`/api/teams/${board.teamId}/brief`, { method: "POST" });
+        if (r.body.data?.lastSeenAt) await onBoardChanged();
       });
     }
     // 첫 만남 '퐁'은 이 기기에서 한 번만
     try {
       if (localStorage.getItem("saida.met") !== "1") { setFirst(true); localStorage.setItem("saida.met", "1"); }
     } catch { /* 저장할 수 없으면 생략 */ }
-  }, [board.teamId, compact, demo, mine, today]);
+  }, [board.teamId, compact, demo, mine, today, onBoardChanged]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const briefText = !brief ? bubble
@@ -350,7 +356,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
           </li>
         )}
         {nudges.slice(0, 3).map((n) => {
-          const Icon = n.kind === "opinion_request" ? MessageCircleQuestion : Bell;
+          const Icon = n.kind === "opinion_request" ? MessageCircleQuestion : n.kind === "decision_changed" ? Repeat : Bell;
           return (
             <li key={n.id} className="chat-card">
               <span className="sr-only">사이다:</span>
@@ -358,8 +364,9 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
               <div className="chat-card-body">
                 <p className="chat-card-title">{n.topic}</p>
                 {n.body && <p className="chat-card-line">{n.body}</p>}
+                {n.kind === "decision_changed" && <p className="chat-card-line"><Link className="link" href={`${base}/team${n.linkPath?.startsWith("/team?") ? n.linkPath.slice(5) : ""}`}>팀 현황에서 확인하기</Link></p>}
                 <p className="chat-card-meta">
-                  <span>{n.kind === "opinion_request" ? "의견 요청" : "리마인드"}</span>
+                  <span>{NUDGE_LABEL[n.kind] ?? "리마인드"}</span>
                   <span className="pill-mine">나만 보기</span>
                   <time className="num">{formatDateTime(n.createdAt)}</time>
                 </p>

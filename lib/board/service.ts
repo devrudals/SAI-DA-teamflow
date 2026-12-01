@@ -1,13 +1,16 @@
 import "server-only";
 import { db } from "@/lib/db";
-import type { Board, BoardDecision, BoardTask, Clarification, EvidenceMsg, PersonRef, Topic } from "@/lib/model/board";
+import type { Board, BoardDecision, BoardTask, Clarification, DecisionAck, EvidenceMsg, PersonRef, Topic } from "@/lib/model/board";
+import { extractResources } from "@/lib/model/team-view";
 
 // 팀 현황 한 번에 읽기(팀원 모두가 보는 정보만). 되돌린 항목(reverted_at)과 합쳐진 주제는 빼고,
 // 'AI 정리'는 origin ai + 사람이 고치지 않음(edited_by 없음)으로 판단한다. 개인 요청·리마인드·편지는 넣지 않는다.
-export async function loadBoard(teamId: string, me: { id: string; role: "leader" | "member" }): Promise<Board> {
+// P4: since = 바뀐 곳 강조 기준(브리핑이 읽은 내 마지막 방문 시각). 없으면 내 last_seen_at(본인 것만 읽음, 응답에는 기준 시각만).
+export async function loadBoard(teamId: string, me: { id: string; role: "leader" | "member" }, opts: { since?: string | null } = {}): Promise<Board> {
   const sql = db();
-  const [[team], members, tasks, decisions, notices, topics, notes, clars] = await Promise.all([
-    sql`SELECT name, (SELECT max(created_at) FROM uploads WHERE team_id = ${teamId} AND reverted_at IS NULL) AS last_upload_at FROM teams WHERE id = ${teamId}`,
+  const [[team], members, tasks, decisions, notices, topics, notes, clars, merged, [mine]] = await Promise.all([
+    sql`SELECT name, to_char(start_date, 'YYYY-MM-DD') AS start_date, to_char(end_date, 'YYYY-MM-DD') AS end_date,
+               (SELECT max(created_at) FROM uploads WHERE team_id = ${teamId} AND reverted_at IS NULL) AS last_upload_at FROM teams WHERE id = ${teamId}`,
     sql`SELECT tm.user_id, u.nickname, tm.role, tm.consented_at FROM team_members tm JOIN users u ON u.id = tm.user_id WHERE tm.team_id = ${teamId} ORDER BY tm.joined_at`,
     sql`SELECT t.id, t.title, t.assignee_user_id, u.nickname AS assignee_name, to_char(t.due, 'YYYY-MM-DD') AS due, t.due_computed, t.status,
                t.evidence_message_ids, t.done_evidence_message_ids, t.origin, t.upload_id, t.topic_id, t.assigned_by, ab.nickname AS assigned_by_name,
@@ -24,7 +27,18 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     sql`SELECT c.id, c.upload_id, c.task_id, t.title AS task_title, c.field, c.reason, c.options, c.ask_in_chat, c.status, c.answered_at, ab.nickname AS answered_by_name, c.answered_by, t.evidence_message_ids
         FROM clarifications c JOIN tasks t ON t.id = c.task_id LEFT JOIN users ab ON ab.id = c.answered_by
         WHERE c.team_id = ${teamId} AND c.status = 'open' AND t.reverted_at IS NULL ORDER BY c.created_at`,
+    sql`SELECT id, merged_into FROM topics WHERE team_id = ${teamId} AND reverted_at IS NULL AND merged_into IS NOT NULL`,
+    sql`SELECT last_seen_at FROM team_members WHERE team_id = ${teamId} AND user_id = ${me.id}`,
   ]);
+  // 합친 주제(merged_into)의 항목은 합친 곳으로 모아 보인다(행은 옮기지 않으므로 합치기를 되돌리면 그대로 돌아감)
+  const mergeTo = new Map<string, string>(merged.map((r) => [r.id as string, r.merged_into as string]));
+  const live = new Set(topics.map((r) => r.id as string));
+  const topicOf = (id: string | null): string | null => {
+    let cur = id;
+    for (let i = 0; cur && i < 10 && !live.has(cur); i++) cur = mergeTo.get(cur) ?? null;
+    return cur && live.has(cur) ? cur : id && !mergeTo.has(id) ? id : null;
+  };
+  for (const r of [...tasks, ...decisions, ...notes]) r.topic_id = topicOf((r.topic_id as string | null) ?? null);
 
   // 근거 메시지는 같은 팀 대화 기록에서만 찾는다
   const ids = [...new Set([...tasks, ...decisions, ...notes].flatMap((r) => [...(r.evidence_message_ids as string[]), ...((r.done_evidence_message_ids as string[] | undefined) ?? [])]))];
@@ -40,6 +54,35 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     editedBy: person(r.edited_by as string | null, r.edited_by_name as string | null),
     editedAt: r.edited_at ? new Date(r.edited_at as string).toISOString() : null,
   });
+  // 바뀐 결정 확인: 팀에는 "N명 중 M명"만, 누가 눌렀는지는 본인 것만
+  const changedIds = decisions.filter((d) => d.supersedes_id).map((d) => d.id as string);
+  const ackRows = changedIds.length
+    ? await sql`SELECT decision_id, count(*)::int AS n, bool_or(user_id = ${me.id}) AS mine FROM decision_acks WHERE team_id = ${teamId} AND decision_id = ANY(${changedIds}::uuid[]) GROUP BY decision_id`
+    : [];
+  const acks: Record<string, DecisionAck> = {};
+  for (const id of changedIds) {
+    const a = ackRows.find((r) => r.decision_id === id);
+    acks[id] = { total: members.length, acked: a ? Number(a.n) : 0, mine: !!a?.mine };
+  }
+  // 바뀐 곳 강조: 기준 시각 이후 다른 사람·AI가 만들거나 바꾼 항목(내가 한 변경은 뺌, 브리핑과 같은 기준)
+  const since = opts.since ?? (mine?.last_seen_at ? new Date(mine.last_seen_at as string).toISOString() : null);
+  let changed: string[] = [];
+  if (since) {
+    const rows = await sql`
+      SELECT DISTINCT entity, entity_id FROM change_log
+      WHERE team_id = ${teamId} AND created_at > ${since} AND entity IN ('topic', 'topic_note', 'task', 'decision') AND actor_user_id IS DISTINCT FROM ${me.id}::uuid
+      UNION SELECT 'notice', id FROM notices WHERE team_id = ${teamId} AND created_at > ${since} AND created_by IS DISTINCT FROM ${me.id}::uuid
+      LIMIT 500`;
+    changed = rows.map((r) => `${r.entity}:${r.entity_id}`);
+  }
+  // 대화 속 자료: 링크·파일 이름이 들어 있는 메시지(되돌린 파일의 메시지는 뺌). 파일 자체는 저장하지 않는다
+  const resMsgs = await sql`
+    SELECT m.id, m.sent_at, m.sender_name, m.content FROM chat_messages m LEFT JOIN uploads u ON u.id = m.upload_id
+    WHERE m.team_id = ${teamId} AND u.reverted_at IS NULL AND m.is_system = false
+      AND (m.content ~* 'https?://' OR m.content ~* '[.](pdf|pptx?|docx?|xlsx?|hwpx?|zip|png|jpe?g|gif|key|csv|txt|md|mp4|mov|psd|fig|ai)([^[:alnum:]]|$)')
+    ORDER BY m.sent_at DESC LIMIT 200`;
+  const resources = extractResources(resMsgs.map((m) => ({ id: m.id as string, sentAt: new Date(m.sent_at).toISOString(), sender: (m.sender_name as string) || "회의록·문서", text: m.content as string })));
+
   const notesBy = new Map<string | null, typeof notes>();
   for (const n of notes) notesBy.set(n.topic_id ?? null, [...(notesBy.get(n.topic_id ?? null) ?? []), n]);
 
@@ -84,5 +127,10 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
       answeredBy: person(r.answered_by, r.answered_by_name), answeredAt: r.answered_at ? new Date(r.answered_at).toISOString() : null,
     })),
     notices: notices.map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, createdAt: new Date(r.created_at).toISOString(), author: r.author ?? (r.notice_key ? "사이다" : "탈퇴한 팀원") })),
+    period: { start: team.start_date ?? null, end: team.end_date ?? null },
+    since,
+    changed,
+    acks,
+    resources,
   };
 }
