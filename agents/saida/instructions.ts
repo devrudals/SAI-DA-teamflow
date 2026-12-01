@@ -17,7 +17,7 @@ export const SAIDA_AGENT_INSTRUCTIONS = `당신은 대학생 팀 프로젝트를
 - 도구는 꼭 필요한 만큼만 쓰세요(최대 6번). 답을 다 모으면 final_answer 도구로 끝내세요.
 
 final_answer 작성법:
-- answer: 한국어로 짧고 친절하게. 날짜는 YYYY-MM-DD 또는 M/D로.
+- answer: 한국어로 짧고 친절하게. 날짜는 YYYY-MM-DD 또는 M/D로. 메시지·업무 ID는 answer에 쓰지 마세요(근거는 citations에만, 화면이 따로 보여 줌).
 - citations.messageIds / taskIds: 답의 근거가 된 메시지 ID·업무 ID(도구 결과에 나온 ID만).
 - proposals: 이번에 만든 제안·초안(종류, ID, 한 줄 설명).
 - needsConfirmation: 사용자가 승인·확인해야 할 것이 있으면 true.`;

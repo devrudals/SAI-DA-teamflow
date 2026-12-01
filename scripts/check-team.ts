@@ -40,6 +40,11 @@ try {
   const [d1] = await sql`INSERT INTO decisions (team_id, topic_id, content, kind, origin, supersedes_id) VALUES (${T}, ${p1.id}, '회의는 수요일 9시', 'decided', 'ai', ${d0.id}) RETURNING id`;
   const t0 = new Date(Date.now() - 60_000).toISOString();
 
+  // 로그인 없이: 모두 401
+  const anon = async (method: string, path: string, body?: unknown) => (await fetch(BASE + path, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined })).status;
+  check("로그인 없이 팀 현황·고치기·결정 바꾸기·확인 → 401", (await anon("GET", `/api/teams/${T}/board`)) === 401 && (await anon("PATCH", `/api/teams/${T}/items`, { entity: "task", id: tB.id, set: { title: "x" } })) === 401
+    && (await anon("POST", `/api/teams/${T}/items`, { decisionId: d1.id, content: "x" })) === 401 && (await anon("POST", `/api/decisions/${d1.id}/ack`)) === 401);
+  check("없는 결정 확인 → 404", (await api("POST", `/api/decisions/00000000-0000-4000-8000-000000000000/ack`, B)).http === 404);
   // 기본: 구성원만, 기간·자료·확인 수
   check("외부인 팀 현황 → 403", (await api("GET", `/api/teams/${T}/board`, O)).http === 403);
   const b0 = await board(C);

@@ -100,6 +100,7 @@ export default function SettingsPage() {
                 <span>카톡 알림 받기</span>
               </label>
             )}
+            {k?.talkMessageConsented && k.notifyEnabled && <KakaoTest />}
             <details className="more">
               <summary>자세히</summary>
               <p className="field-help">리마인드와 편지 도착 알림을 내 카카오톡 &lsquo;나와의 채팅방&rsquo;으로 보내요. 편지 내용은 카톡에 넣지 않아요. 동의하지 않았거나 꺼 두면 웹 편지함으로만 전달돼요.</p>
@@ -160,6 +161,23 @@ export default function SettingsPage() {
         </>
       )}
     </>
+  );
+}
+
+// 카톡 「나에게 보내기」가 실제로 도착하는지 확인(본인에게만, 1분에 한 번). 배포 뒤 메시지 속 링크가 열리는지도 여기서 본다
+function KakaoTest() {
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="btn-row">
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={async () => {
+        setBusy(true);
+        const r = await api<{ status: string; message: string }>("/api/kakao/test-message", { method: "POST" });
+        setMsg(r.body.data?.message ?? r.body.message);
+        setBusy(false);
+      }}>나에게 테스트 메시지 보내기</button>
+      {msg && <span className="small" role="status">{msg}</span>}
+    </div>
   );
 }
 

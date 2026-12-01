@@ -1,7 +1,7 @@
 /* 사이:다 — 브랜드 팔레트(img/Color Palette.png), 모바일 우선 */
 
 :root {
-  --font-sans: var(--font-pretendard), "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-sans: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
 
   /* 팔레트 원색 */
   --soda-lime: #bdf43b;       /* 강조 배경 전용(글자 X) */
@@ -4276,4 +4276,21 @@ html.sheet-open body {
   .demo-note-short { display: inline; }
   .demo-banner { gap: 4px 8px; padding-block: 6px; }
   .demo-controls { margin-left: 0; }
+}
+
+/* 노트북 본문 유리 패널(사이다 화면 밖)도 투명도 줄이기·대비 높이기에서는 불투명(위 규칙보다 구체적인 선택자라 따로) */
+@media (min-width: 1080px) and (prefers-reduced-transparency: reduce) {
+  .shell[data-skin="v2"] .content:not(:has(.saida-layout)) {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (min-width: 1080px) and (prefers-contrast: more) {
+  .shell[data-skin="v2"] .content:not(:has(.saida-layout)) {
+    background: var(--soda-white);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border: 1px solid var(--deep-ink);
+  }
 }

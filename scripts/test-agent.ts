@@ -1,7 +1,7 @@
 // 11단계 에이전트 루프 단위 테스트 — 대본으로 짠 가짜 client만 쓴다(실제 AI 호출 없음). 사용법: npm run test:agent
 import assert from "node:assert/strict";
 import { SAIDA_AGENT_INSTRUCTIONS } from "../agents/saida/instructions.ts";
-import { AGENT_LIMITS, AgentError, collectIds, runAgentLoop, type ChatClient } from "../lib/agent/loop.ts";
+import { AGENT_LIMITS, AgentError, collectIds, runAgentLoop, stripIds, type ChatClient } from "../lib/agent/loop.ts";
 
 const T1 = "11111111-1111-4111-8111-111111111111";
 const M1 = "22222222-2222-4222-8222-222222222222";
@@ -75,6 +75,16 @@ t("30초를 넘기면 timeout으로 멈춤", async () => {
   const s = script([{ tool: [["getMyOverview", {}]] }]);
   const fakeNow = () => (clock += 20_000);
   await assert.rejects(run(s.client, { now: fakeNow }), (e: unknown) => e instanceof AgentError && e.code === "timeout");
+});
+t("시간 상한으로 끊겨 SDK가 APIUserAbortError를 던져도 timeout으로 알림('서버 오류' 아님)", async () => {
+  const client: ChatClient = { chat: { completions: { create: async () => { throw Object.assign(new Error("Request was aborted."), { name: "APIUserAbortError" }); } } } };
+  await assert.rejects(run(client), (e: unknown) => e instanceof AgentError && e.code === "timeout");
+});
+t("답 글에서 내부 ID(UUID)를 빼고 'ID만 있던 근거 줄'도 지움", () => {
+  const id = "a3b344de-14d4-4302-b979-edf24c9ce801";
+  assert.equal(stripIds(`담당자 없는 업무가 1건 있어요.\n• 참고문헌 정리\n근거 메시지: ${id}`), "담당자 없는 업무가 1건 있어요.\n• 참고문헌 정리");
+  assert.equal(stripIds(`설문 초안(${id})은 내일 마감이에요.`), "설문 초안은 내일 마감이에요.");
+  assert.equal(stripIds("ID 없는 답은 그대로"), "ID 없는 답은 그대로");
 });
 t("429 → 다시 시도하지 않음", async () => {
   const s = script([{ status: 429 }, { text: "x" }]);

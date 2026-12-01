@@ -2,6 +2,16 @@
 // 상한(사용자 결정): 도구 호출 최대 6회, 실행 최대 30초. 상한에 닿으면 final_answer만 쓸 수 있게 한다.
 import { z } from "zod";
 
+// 답 글에서 내부 ID(UUID)를 뺀다. 근거는 화면이 따로 보여 준다(P7 실제 호출에서 "근거 메시지: <ID>"가 그대로 나온 것을 고침)
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+export function stripIds(answer: string): string {
+  const out = answer.split("\n")
+    .map((l) => l.replace(UUID_IN_TEXT, "").replace(/\(\s*[,·\s]*\)/g, "").replace(/\s+$/, ""))
+    .filter((l) => !/^[\s\-•*]*(근거|출처|ID|메시지 ID|업무 ID)[^:：]*[:：][\s,·]*$/i.test(l))
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return out || answer.replace(UUID_IN_TEXT, "").trim();
+}
+
 export const AGENT_LIMITS = { maxToolCalls: 6, timeoutMs: 30_000, maxLlmCalls: 9, maxToolResultChars: 6000 };
 
 export const AgentOutput = z.object({
@@ -111,7 +121,8 @@ export async function runAgentLoop(opts: {
       const status = (e as { status?: number }).status;
       const name = (e as { name?: string }).name;
       if (status === 429) throw new AgentError("rate_limited", "AI 호출 한도를 넘었어요(429). 잠시 후 다시 시도해 주세요.", toolLog);
-      if (name === "TimeoutError" || name === "AbortError" || name === "APIConnectionTimeoutError") throw new AgentError("timeout", `실행 시간 상한(${L.timeoutMs / 1000}초)에 닿았어요.`, toolLog);
+      // 우리 상한(AbortSignal.timeout)으로 끊기면 SDK는 APIUserAbortError를 던진다(P7 실제 호출에서 '서버 오류'로 잘못 보고된 것을 고침)
+      if (name === "TimeoutError" || name === "AbortError" || name === "APIConnectionTimeoutError" || name === "APIUserAbortError" || now() >= deadline) throw new AgentError("timeout", `실행 시간 상한(${L.timeoutMs / 1000}초)에 닿았어요.`, toolLog);
       throw new AgentError("api_error", `AI 서버 오류가 났어요${status ? `(HTTP ${status})` : ""}.`, toolLog);
     }
     const msg = resp.choices?.[0]?.message;
@@ -119,7 +130,7 @@ export async function runAgentLoop(opts: {
     if (!calls.length) {
       if (msg?.content?.trim()) {
         // 도구 없이 글로만 답한 경우: 근거 ID가 없으므로 확인 필요로 표시
-        return { output: { answer: msg.content.trim().slice(0, 3000), citations: { messageIds: [], taskIds: [] }, proposals: [], needsConfirmation: true }, toolLog, llmCalls, seenIds: seen, removedCitations: 0, plainText: true };
+        return { output: { answer: stripIds(msg.content.trim().slice(0, 3000)), citations: { messageIds: [], taskIds: [] }, proposals: [], needsConfirmation: true }, toolLog, llmCalls, seenIds: seen, removedCitations: 0, plainText: true };
       }
       if (emptyRetried) throw new AgentError("empty", "AI가 빈 응답을 보냈어요. 한 번 다시 시도했지만 같았어요.", toolLog);
       emptyRetried = true;
@@ -135,7 +146,7 @@ export async function runAgentLoop(opts: {
           throw new AgentError("bad_final", "AI의 최종 답 형식이 맞지 않았어요.", toolLog);
         }
         const k = keepSeenCitations(parsed, seen);
-        return { output: k.output, toolLog, llmCalls, seenIds: seen, removedCitations: k.removed, plainText: false };
+        return { output: { ...k.output, answer: stripIds(k.output.answer) }, toolLog, llmCalls, seenIds: seen, removedCitations: k.removed, plainText: false };
       }
       let content: unknown;
       if (toolCalls >= L.maxToolCalls) {

@@ -1,15 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import localFont from "next/font/local";
 import { DemoStateProvider } from "@/lib/demo-state";
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 
 // Pretendard (OFL-1.1). 산돌 고고라운드는 웹 사용 라이선스가 있을 때 --font-sans만 바꾸면 된다.
-const pretendard = localFont({
-  src: "../node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2",
-  weight: "45 920",
-  display: "swap",
-  variable: "--font-pretendard",
-});
+// P7 성능: 변수 글꼴 한 파일(2.0MB)을 모든 화면에서 미리 받던 것을 동적 부분 집합(unicode-range 92조각)으로 바꿔
+// 그 화면에 쓰인 글자 조각만 받는다(패키지 같은 버전, font-display: swap).
 
 export const metadata: Metadata = {
   // 공유 미리보기(app/opengraph-image.png)의 절대 주소 기준. 배포 후 APP_BASE_URL을 배포 주소로 설정.
@@ -26,7 +22,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className={pretendard.variable}>
+    <html lang="ko">
       <body>
         <a href="#main" className="skip-link">본문으로 건너뛰기</a>
         <DemoStateProvider>{children}</DemoStateProvider>

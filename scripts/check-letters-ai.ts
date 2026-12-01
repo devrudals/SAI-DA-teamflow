@@ -20,7 +20,9 @@ const cookie = (uid: string) => `saida_session=${createSessionToken({ uid, exp: 
 let ok = 0;
 let keptAll = 0;
 try {
-  for (const s of LETTER_SAMPLES) {
+  // LIMIT=n 이면 앞의 예시 n개만(실제 AI 호출 횟수를 줄이려고). 기본은 6개 전부
+  const limit = Number(process.env.LIMIT ?? LETTER_SAMPLES.length);
+  for (const s of LETTER_SAMPLES.slice(0, limit)) {
     const res = await fetch(`${BASE}/api/letters/draft`, {
       method: "POST",
       headers: { cookie: cookie(A), "content-type": "application/json" },
@@ -47,7 +49,7 @@ try {
   }
   const inbox = await fetch(`${BASE}/api/letters/inbox`, { headers: { cookie: cookie(B) } }).then((r) => r.json()) as { data: { items: unknown[] } };
   const [{ sent }] = await sql`SELECT count(*)::int AS sent FROM letters WHERE team_id = ${team.id} AND status = 'sent'`;
-  console.log(`\n성공 ${ok}/${LETTER_SAMPLES.length} · 핵심 표현 유지 ${keptAll}/${ok} · 승인 전 받는 사람 편지함 ${inbox.data.items.length}개 · 보낸 상태 편지 ${sent}개`);
+  console.log(`\n성공 ${ok}/${Math.min(limit, LETTER_SAMPLES.length)} · 핵심 표현 유지 ${keptAll}/${ok} · 승인 전 받는 사람 편지함 ${inbox.data.items.length}개 · 보낸 상태 편지 ${sent}개`);
 } finally {
   await sql`DELETE FROM teams WHERE id = ${team.id}`;
   await sql`DELETE FROM users WHERE id = ANY(${[A, B]}) AND kakao_id < 0`;
