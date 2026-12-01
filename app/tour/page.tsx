@@ -53,6 +53,17 @@ export default function TourPage() {
         </ul>
       </section>
 
+      <section className="tour-section" aria-labelledby="tour-files">
+        <h2 id="tour-files" className="tour-h">실제 화면에서 해 보기</h2>
+        <p>로그인한 뒤 사이다에게 아래 가상 대화 파일을 순서대로 건네면, 주제 노선도·확인 필요·바뀐 결정·민감 정보 가리기·중복 거르기를 실제 정리로 볼 수 있어요(AI를 불러요).</p>
+        <ul className="tour-future">
+          <li><span className="tour-pill">1</span><div><h3><a className="link" href="/demo/saida-demo-chat-1.csv" download>saida-demo-chat-1.csv</a></h3><p className="small">카톡 Mac CSV, 11/17~11/30 대화 74줄</p></div></li>
+          <li><span className="tour-pill">2</span><div><h3><a className="link" href="/demo/saida-demo-chat-2.csv" download>saida-demo-chat-2.csv</a></h3><p className="small">앞 파일과 7줄이 겹치는 12/1 회의(결정이 바뀜)</p></div></li>
+          <li><span className="tour-pill">3</span><div><h3><a className="link" href="/demo/saida-demo-meeting.md" download>saida-demo-meeting.md</a></h3><p className="small">말한 사람 표시가 없는 회의록</p></div></li>
+        </ul>
+        <p className="small muted">모두 가상 인물·가상 대화예요. 어떤 줄이 어떤 기능을 보여 주는지는 <a className="link" href="/demo/GUIDE.md">안내</a>에 있어요.</p>
+      </section>
+
       <footer className="tour-foot">
         <a className="btn btn-primary" href="/demo/home?scene=0">시연 처음부터 보기</a>
       </footer>

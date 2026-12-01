@@ -39,7 +39,8 @@
     "check:notify": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-notify.ts",
     "check:claim": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-claim.ts",
     "check:account": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-account.ts",
-    "check:team": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-team.ts"
+    "check:team": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-team.ts",
+    "demo:team": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/demo-team.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.2.2",
