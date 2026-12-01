@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { RISK_POLICY } from "../lib/letters/risk-policy.ts";
 import { LETTER_SAMPLES } from "../lib/letters/samples.ts";
-import { buildSoftenPrompt, checkSoftened, keyTerms, SoftenOutput, softenJsonSchema, unusableSoftened } from "../lib/letters/soften.ts";
+import { buildSoftenPrompt, checkSoftened, keyTerms, SoftenOutput, softenJsonSchema, unusableSoftened, REWRITE_PRINCIPLES, SOFTEN_SYSTEM_PROMPT } from "../lib/letters/soften.ts";
 import { callStructured, StructuredError, type ChatClient } from "../lib/ai/structured.ts";
 
 const saved = JSON.parse(readFileSync("tests/fixtures/ai/soften-samples.json", "utf8")) as { label: string; response: unknown }[];
@@ -70,6 +70,11 @@ t2("두 번 다 쓸 수 없으면 꾸며내지 않고 실패(unusable)", async (
   const f = fakeClient([garbage, garbage]);
   await assert.rejects(soften(f.client, LETTER_SAMPLES[5].text), (e: unknown) => e instanceof StructuredError && e.code === "unusable");
   assert.equal(f.calls.length, 2);
+});
+
+t("재작성 원칙(설계 §7.2) 7개가 시스템 지시에 모두 들어 있음", () => {
+  for (const p of REWRITE_PRINCIPLES) assert.ok(SOFTEN_SYSTEM_PROMPT.includes(p), p);
+  assert.equal(REWRITE_PRINCIPLES.length, 7);
 });
 
 let pass = 0;

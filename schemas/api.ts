@@ -111,7 +111,15 @@ export const LetterSendBody = z.object({
   riskAcknowledged: z.boolean().optional(), // 심각한 내용 안내를 보고 "그래도 다듬기"를 고른 경우
 });
 
-export const LetterEditBody = z.object({ softened: z.string().trim().min(1, "순화본이 비어 있어요.").max(1000, "1,000자까지 쓸 수 있어요.") });
+// 초안 고치기: 순화본 직접 고치기, 또는 (P5 편지 모드 카드) 받는 사람·익명 바꾸기. 하나 이상
+export const LetterEditBody = z.object({
+  softened: z.string().trim().min(1, "순화본이 비어 있어요.").max(1000, "1,000자까지 쓸 수 있어요.").optional(),
+  recipient: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("member"), memberId: IdSchema }),
+    z.object({ type: z.literal("team") }),
+  ]).optional(),
+  anonymous: z.boolean().optional(),
+}).refine((b) => b.softened !== undefined || b.recipient !== undefined || b.anonymous !== undefined, { message: "바꿀 내용이 하나 이상 있어야 해요." });
 
 export const LettersQuery = z.object({ teamId: IdSchema.optional() });
 

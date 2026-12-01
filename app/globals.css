@@ -1157,9 +1157,10 @@ input[type="radio"] {
   font-size: 14px;
 }
 
+/* 지운 표현: 오류가 아니므로 붉은색 대신 흐린 글자 + 취소선(설계 §2.4) */
 .changes del {
-  color: var(--danger);
-  background: var(--danger-soft);
+  color: var(--text-muted);
+  background: var(--surface-2);
   text-decoration-thickness: 1px;
   padding: 0 2px;
   border-radius: 4px;
@@ -3926,5 +3927,129 @@ html.sheet-open body {
   .agenda {
     border: 1px solid var(--deep-ink);
     background: var(--soda-white);
+  }
+}
+
+/* ── P5 대화 속 편지 모드(설계 §7): 모드 표시 줄·순화안 카드 ── */
+.letter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-card);
+  background: rgb(240 251 232 / 92%);
+  box-shadow: var(--glass-hi), inset 0 0 0 1.5px rgb(16 77 57 / 22%);
+}
+
+.letter-bar-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.letter-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--deep-green);
+  color: var(--on-primary);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.letter-mode-pill svg {
+  width: 16px;
+  height: 16px;
+}
+
+.chip-lg.is-on {
+  background: var(--soda-lime);
+  color: var(--deep-green);
+  box-shadow: inset 0 0 0 1.5px var(--deep-green);
+}
+
+.chat-msg.chat-user.is-letter p::before {
+  content: "나만 보기 ";
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+.letter-card .chat-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.letter-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.letter-original summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--deep-green);
+}
+
+.letter-original p {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  font-size: 14px;
+}
+
+.letter-h {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--deep-ink);
+}
+
+.letter-warn {
+  padding: 8px 12px 8px 26px;
+  border-radius: 16px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  list-style: disc;
+}
+
+.letter-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgb(189 244 59 / 30%);
+}
+
+.shell[data-skin="v2"] .chat-card.letter-card {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 580px);
+  max-width: 100%;
+}
+
+.chat-form .letter-bar {
+  margin-bottom: 8px;
+}
+
+@media (max-width: 1079px) {
+  /* 휴대폰: 편지 모드 줄이 떠 있는 입력칸과 함께 올라오므로 그만큼 아래 여백·상태 미리보기 버튼 위치를 늘린다 */
+  .shell[data-skin="v2"] .chat-form .letter-bar {
+    background: var(--glass-solid);
+    padding: 10px 12px;
+  }
+  .shell[data-skin="v2"] .chat-form .letter-bar > p.small {
+    display: none;
+  }
+  .shell[data-skin="v2"]:has(.chat-form.is-letter) {
+    padding-bottom: calc(var(--nav-h) + 24px + 88px + 150px + env(safe-area-inset-bottom));
+  }
+  .shell[data-skin="v2"]:has(.chat-form.is-letter) .state-panel {
+    display: none;
   }
 }

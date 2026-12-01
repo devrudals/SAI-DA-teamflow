@@ -14,6 +14,7 @@ import { moodFor } from "@/lib/saida/mood";
 import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
+import { DEMO_LETTER_TEXT, LetterBar, LetterCard, makeDraft, type LetterDraft } from "@/components/saida/LetterMode";
 import type { Board, Clarification } from "@/lib/model/board";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
 import { rememberSince, useBoard, useMine, useSource, useToday } from "@/lib/client/source";
@@ -60,13 +61,16 @@ function SaidaScreenInner() {
   );
 }
 
+// 편지 모드 항목: 이 화면의 상태에만 있고 대화 기록(sessionStorage)에 저장하지 않는다(원문 보호, 설계 §7.3)
+type LetterItem = { id: string; kind: "mine" | "note" | "card"; text?: string; draft?: LetterDraft; error?: boolean };
+
 type Answer = {
   answer: string;
   proposals: { type: string; id: string; summary: string }[];
   needsConfirmation: boolean;
   evidence: { messages: { id: string; at: string; sender: string; text: string }[]; tasks: { id: string; title: string; due: string | null; status: string }[] };
   toolsUsed: { name: string; ok: boolean }[];
-  applied?: { entity: string; id: string; summary: string }[];
+  applied?: { entity: string; id: string; summary: string; status?: string }[];
 };
 type Item = {
   id: string; role: "user" | "saida"; text: string; answer?: Answer; rows?: { id: string; label: string; title: string; due: string | null }[]; error?: boolean;
@@ -159,7 +163,12 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   const [giveFailed, setGiveFailed] = useState(false);
   const [lastUpload, setLastUpload] = useState<string | null>(null);
   const [celebrate, setCelebrate] = useState(false);
+  const [letterOn, setLetterOn] = useState(false);
+  const [letterTo, setLetterTo] = useState<{ type: "member"; memberId: string } | { type: "team" } | null>(null);
+  const [letterAnon, setLetterAnon] = useState(true);
+  const [letterItems, setLetterItems] = useState<LetterItem[]>([]);
   const picker = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const seq = useRef(0);
   const logRef = useRef<HTMLOListElement>(null);
 
@@ -173,7 +182,14 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
 
   useEffect(() => {
     logRef.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
-  }, [items.length, pending]);
+  }, [items.length, pending, letterItems.length]);
+
+  // 축하(설계 §3.6): 업무가 해결되거나 편지가 전달되면 기포가 터진다(효과음은 켜 둔 경우만)
+  const cheer = useCallback((sound: "done" | "send") => {
+    play(sound);
+    setCelebrate(true);
+    window.setTimeout(() => setCelebrate(false), 1000);
+  }, []);
 
   const mine = useMemo(() => myOpenTasks(board.tasks, myId), [board.tasks, myId]);
   const bubble = briefLine(mine, nudges, today);
@@ -230,6 +246,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     e?.preventDefault();
     const q = text.trim();
     if (!q || pending) return;
+    if (letterOn) return sendLetterText(q);
     setText("");
     push({ role: "user", text: q });
     if (demo) {
@@ -243,11 +260,45 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
       ? { role: "saida", text: body.data.answer, answer: body.data, undo: body.data.applied?.[0] ? { entity: body.data.applied[0].entity, id: body.data.applied[0].id } : undefined }
       : { role: "saida", text: `답하지 못했어요. ${body?.message ?? "서버에 연결하지 못했어요."}`, error: true });
     setPending(false);
-    if (body?.data?.applied?.length) await onBoardChanged();
+    if (body?.data?.applied?.length) {
+      if (body.data.applied.some((a) => a.status === "done")) cheer("done");
+      await onBoardChanged();
+    }
+  }
+
+  // ── 편지 모드(설계 §7) ──
+  const addLetter = (...add: Omit<LetterItem, "id">[]) => setLetterItems((prev) => [...prev, ...add.map((a) => ({ ...a, id: `L${Date.now()}-${seq.current++}` }))]);
+  function enterLetter() {
+    setLetterOn(true);
+    setLetterItems([]);
+    if (demo) setText(DEMO_LETTER_TEXT);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
+  function exitLetter() {
+    // 나가면 원문과 순화안 카드를 화면에서도 지운다(초안은 서버의 '보낸 편지'에 나만 보이게 남음)
+    setLetterOn(false);
+    setLetterItems([]);
+    setLetterTo(null);
+    setText("");
+  }
+  async function sendLetterText(q: string) {
+    if (!letterTo) { addLetter({ kind: "note", text: "누구에게 전할지 먼저 골라 주세요." }); return; }
+    setText("");
+    addLetter({ kind: "mine", text: q });
+    setPending(true);
+    const r = await makeDraft({ demo, teamId: board.teamId, text: q, recipient: letterTo, anonymous: letterAnon, members: board.members });
+    setPending(false);
+    if (r.draft) addLetter(...(demo ? [{ kind: "note" as const, text: "(예시) 예시 화면은 AI를 부르지 않아요. 저장해 둔 예시 문장의 결과를 보여 줘요." }] : []), { kind: "card", draft: r.draft });
+    else addLetter({ kind: "note", text: `다듬지 못했어요. ${r.error ?? ""} 예시를 대신 보여 주지 않아요.`, error: true });
+  }
+  function letterSent(d: LetterDraft) {
+    cheer("send");
+    exitLetter();
+    push({ role: "saida", text: `사이다가 전했어요. ${d.toTeam ? "팀 전체" : d.recipientNickname ?? "받는 사람"} 편지함에 '사이다' 이름으로 도착했어요.${demo ? " (예시)" : ""}` });
   }
 
   // 대화가 비면 사이다가 무대 가운데에 크게, 대화가 시작되면 위쪽 작은 아바타로(설계 §4.1)
-  const started = items.length > 0;
+  const started = items.length > 0 || letterOn;
   const heroText = pending ? "기록을 확인하고 있어요…" : briefText;
   const lastSaida = [...items].reverse().find((i) => i.role === "saida");
   const speaking = pending ? "" : lastSaida ? lastSaida.text : heroText;
@@ -267,10 +318,8 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     setItems((prev) => { const next = [...prev, { id: `${Date.now()}-g`, role: "saida" as const, text, upload: r.uploadId }]; keep(key, next); return next; });
     setLastUpload(r.uploadId);
     onUploadDone?.(r.uploadId);
-    play("done");
-    setCelebrate(true);
-    window.setTimeout(() => setCelebrate(false), 1000);
-  }, [key, onUploadDone]);
+    cheer("done");
+  }, [key, onUploadDone, cheer]);
   async function revertUpload(item: Item) {
     if (!item.upload || item.done) return;
     const r = await api<{ reverted: number; skipped: number; note: string }>(`/api/uploads/${item.upload}/revert`, { method: "POST" });
@@ -321,7 +370,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
       <div className="quick" role="group" aria-label="빠른 요청">
         <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><FileUp aria-hidden="true" className="chip-icon" />대화 파일 건네기</button>
         <input ref={picker} type="file" accept=".csv,.txt,.md" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { give(e.target.files?.[0]); e.target.value = ""; }} />
-        <Link className="chip chip-lg" href={`${base}/letters/new`}><HeartHandshake aria-hidden="true" className="chip-icon" />하기 어려운 말 전하기</Link>
+        <button type="button" className={`chip chip-lg ${letterOn ? "is-on" : ""}`} aria-pressed={letterOn} onClick={() => (letterOn ? exitLetter() : enterLetter())}><HeartHandshake aria-hidden="true" className="chip-icon" />하기 어려운 말 전하기</button>
         <button type="button" className="chip chip-lg" onClick={askWeek}><CalendarCheck aria-hidden="true" className="chip-icon" />이번 주 내 할 일</button>
       </div>
 
@@ -388,20 +437,32 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             {m.undo && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => undo(m)}>{m.done ? "되돌렸어요" : "되돌리기"}</button>}
           </li>
         ))}
-        {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={onBoardChanged} />)}
-        {pending && <li className="chat-msg chat-saida chat-pending"><p>사이다가 기록을 확인하고 있어요…(최대 30초)</p></li>}
+        {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }} />)}
+        {letterItems.map((m) => m.kind === "card" && m.draft ? (
+          <LetterCard key={m.id} draft={m.draft} members={board.members} demo={demo}
+            onChange={(d) => setLetterItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, draft: d } : x)))}
+            onSent={letterSent} onHeld={() => { exitLetter(); push({ role: "saida", text: "보내지 않았어요. 누구에게도 전달되지 않았어요." }); }} />
+        ) : (
+          <li key={m.id} className={`chat-msg ${m.kind === "mine" ? "chat-user is-letter" : "chat-saida"}`}>
+            <span className="sr-only">{m.kind === "mine" ? "나(편지 원문, 나만 보기):" : "사이다:"}</span>
+            <p style={{ whiteSpace: "pre-wrap" }}>{m.text}</p>
+          </li>
+        ))}
+        {pending && <li className="chat-msg chat-saida chat-pending"><p>{letterOn ? "사이다가 말을 다듬고 있어요…" : "사이다가 기록을 확인하고 있어요…(최대 30초)"}</p></li>}
       </ol>
 
-      <form className="chat-form" onSubmit={send}>
+      <form className={`chat-form ${letterOn ? "is-letter" : ""}`} onSubmit={send}>
+        {/* 편지 모드 표시·[나가기]는 입력칸 바로 위(휴대폰에서도 입력칸과 함께 떠 있어 늘 보임) */}
+        {letterOn && <LetterBar members={board.members} recipient={letterTo} setRecipient={setLetterTo} anonymous={letterAnon} setAnonymous={setLetterAnon} onExit={exitLetter} compact={letterItems.some((x) => x.kind === "card")} />}
         <div className="chat-pill">
           <button type="button" className="pill-icon-btn" aria-label="대화 파일 첨부" onClick={() => (demo ? setGiving(true) : picker.current?.click())}><Paperclip aria-hidden="true" /></button>
-          <label className="sr-only" htmlFor="chat-input">사이다에게 보낼 메시지</label>
-          <textarea id="chat-input" rows={1} maxLength={MAX_LEN} placeholder="예: 담당자 없는 업무 있어?" value={text} onChange={(e) => setText(e.target.value)}
+          <label className="sr-only" htmlFor="chat-input">{letterOn ? "전하고 싶은 말(편지 원문, 나만 보기)" : "사이다에게 보낼 메시지"}</label>
+          <textarea ref={inputRef} id="chat-input" rows={1} maxLength={MAX_LEN} placeholder={letterOn ? "하기 어려운 말을 편하게 털어놓아 주세요" : "예: 담당자 없는 업무 있어?"} value={text} onChange={(e) => setText(e.target.value)}
             aria-describedby="chat-help"
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) send(e); }} />
           <button type="submit" className="pill-send" aria-label="보내기" disabled={pending || !text.trim()}><ArrowUp aria-hidden="true" /></button>
         </div>
-        <p className="field-help chat-help" id="chat-help">{demo ? "예시 화면: 미리 준비된 답만 보여 줘요." : "질문하면 AI를 써요. 사이다는 확인하고 제안만 해요. Shift+Enter는 줄바꿈이에요."}</p>
+        <p className="field-help chat-help" id="chat-help">{letterOn ? "편지 모드: 사이다가 다듬은 뒤 내가 [보내기]를 눌러야 전해져요. 원문은 대화 기록에 남지 않아요." : demo ? "예시 화면: 미리 준비된 답만 보여 줘요." : "질문하면 AI를 써요. 사이다는 확인하고 제안만 해요. Shift+Enter는 줄바꿈이에요."}</p>
       </form>
     </div>
   );
@@ -431,7 +492,7 @@ function AnswerExtra({ a, base }: { a: Answer; base: string }) {
 }
 
 // '확인 필요' 질문 카드(설계 §5.6-3): 팀원 칩·날짜·끝났는지를 고르면 바로 반영. 파일을 올린 사람·팀장·담당자가 답할 수 있다
-function QuestionCard({ q, board, onAnswered }: { q: Clarification; board: Board; onAnswered: () => Promise<void> }) {
+function QuestionCard({ q, board, onAnswered }: { q: Clarification; board: Board; onAnswered: (done: boolean) => Promise<void> }) {
   const [due, setDue] = useState("");
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState(false);
@@ -441,7 +502,7 @@ function QuestionCard({ q, board, onAnswered }: { q: Clarification; board: Board
     setSending(true);
     const r = await api(`/api/clarifications/${q.id}/answer`, json("POST", body));
     setSending(false);
-    if (r.http === 200) await onAnswered();
+    if (r.http === 200) await onAnswered(body.done === true);
     else setMsg(r.body.message);
   }
   return (

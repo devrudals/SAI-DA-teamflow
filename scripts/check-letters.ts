@@ -102,6 +102,29 @@ try {
   const d5 = await draft({ to: Cm });
   check("보내지 않기 → 200", (await api("POST", `/api/letters/${d5}/hold`, cookie(A))).http === 200);
   check("보내지 않은 편지는 보낼 수 없음 → 409", (await api("POST", `/api/letters/${d5}/send`, cookie(A), { confirm: true })).http === 409);
+  // P5 편지 모드: 카드에서 받는 사람·익명 바꾸기(보낸 사람만), 다른 계정 2개로 원문·초안 비공개, 익명 편지에 보낸 사람 정보 없음
+  const d6 = await draft({ to: Cm, anonymous: false });
+  check("다른 계정(B)이 초안 받는 사람 바꾸기 → 404", (await api("PATCH", `/api/letters/${d6}`, cookie(B), { recipient: { type: "team" } })).http === 404);
+  check("다른 계정(외부인)이 초안 익명 바꾸기 → 404", (await api("PATCH", `/api/letters/${d6}`, cookie(O), { anonymous: true })).http === 404);
+  check("받는 사람(C)도 보내기 전 초안·원문 조회 불가(404)", (await api("GET", `/api/letters/${d6}`, cookie(Cm))).http === 404);
+  check("받는 사람을 나 자신으로 → 400", (await api("PATCH", `/api/letters/${d6}`, cookie(A), { recipient: { type: "member", memberId: A } })).http === 400);
+  check("받는 사람을 팀 밖 사람으로 → 400", (await api("PATCH", `/api/letters/${d6}`, cookie(A), { recipient: { type: "member", memberId: O } })).http === 400);
+  check("바꿀 내용 없이 → 400", (await api("PATCH", `/api/letters/${d6}`, cookie(A), {})).http === 400);
+  const sw = await api("PATCH", `/api/letters/${d6}`, cookie(A), { recipient: { type: "member", memberId: B }, anonymous: true });
+  check("보낸 사람이 카드에서 받는 사람(B)·익명 켜기", sw.http === 200 && sw.body.data?.anonymous === true && sw.body.data?.recipientNickname === "받는사람테스트" && sw.body.data?.original === ORIGINAL);
+  await sql`UPDATE letters SET sent_at = now() - interval '1 hour' WHERE sender_user_id = ${A} AND status = 'sent'`; // 같은 사람 10분 상한을 이 점검에서만 넘김
+  check("바꾼 뒤 보내기 → 200", (await api("POST", `/api/letters/${d6}/send`, cookie(A), { confirm: true })).http === 200);
+  const inB2 = await api("GET", "/api/letters/inbox", cookie(B));
+  const mine = (inB2.body.data?.items as { id: string; senderLabel: string }[]).find((x) => x.id === d6);
+  // (B의 편지함에는 앞에서 보낸 '팀 전체 실명 편지'가 있어 실명이 보이는 게 맞으므로, 이 익명 편지 항목만 본다)
+  const item = JSON.stringify(mine ?? {});
+  check("익명으로 바꾼 편지: 그 항목에 보낸 사람 이름·ID 없음, 응답 전체에 원문 없음", !!mine && mine.senderLabel === "익명" && !item.includes(A) && !item.includes("보내는사람테스트") && !inB2.text.includes("아직도 안 올렸어요"), item.slice(0, 120));
+  const inC2 = await api("GET", "/api/letters/inbox", cookie(Cm));
+  check("처음 받는 사람이던 C의 편지함에는 없음", !(inC2.body.data?.items as { id: string }[]).some((x) => x.id === d6));
+  check("다른 계정(B·외부인)의 '보낸 편지'에 남의 원문 없음", !(await api("GET", "/api/letters/sent", cookie(B))).text.includes(ORIGINAL) && !(await api("GET", "/api/letters/sent", cookie(O))).text.includes(ORIGINAL));
+  const [tr] = await sql`SELECT count(*)::int AS n FROM agent_traces WHERE user_id = ${A} OR question_summary LIKE ${"%아직도 안 올렸어요%"}`;
+  const [cm] = await sql`SELECT (SELECT count(*) FROM chat_messages WHERE content LIKE ${"%아직도 안 올렸어요%"}) + (SELECT count(*) FROM segment_docs WHERE summary LIKE ${"%아직도 안 올렸어요%"} OR embedding_text LIKE ${"%아직도 안 올렸어요%"}) AS n`;
+  check("편지 원문은 agent_traces·대화 기록·검색 문서에 없음", tr.n === 0 && Number(cm.n) === 0);
   check("편지 초안 외부 팀원에게 → 400(AI 호출 전 거부)", (await api("POST", "/api/letters/draft", cookie(A), { teamId: T, text: "안녕", recipient: { type: "member", memberId: O } })).http === 400);
 } catch (e) {
   check("예상하지 못한 오류", false, (e as Error).message);

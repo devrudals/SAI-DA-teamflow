@@ -10,7 +10,7 @@ import type { ToolDef } from "./loop";
 // 리디자인 v2(§4.6): 내 업무의 상태만 말로 바로 바꿀 수 있다(setMyTaskStatus, 바뀐 기록 + 되돌리기). 다른 사람 업무는 확인 요청만(requestStatusCheck).
 // 다른 사람의 편지 원문·참여 요청에 접근하는 도구는 없다.
 
-export type Applied = { entity: "task"; id: string; summary: string };
+export type Applied = { entity: "task"; id: string; summary: string; status?: string }; // status: 바꾼 뒤 상태(끝남이면 화면이 축하)
 export type AgentCtx = { user: SessionUser; teamId: string; today: string; applied?: Applied[] };
 
 const S = (props: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties: props, required });
@@ -177,7 +177,7 @@ export async function executeTool(ctx: AgentCtx, name: string, a: Record<string,
             VALUES (${ctx.teamId}, 'task', ${t.id}, 'update', ${JSON.stringify({ status: t.status })}, ${JSON.stringify({ status })}, ${ctx.user.id})`,
       ]);
       const label = status === "done" ? "끝남" : status === "in_progress" ? "진행 중" : "예정";
-      ctx.applied?.push({ entity: "task", id: t.id as string, summary: `'${t.title}'을(를) ${label}(으)로 바꿨어요` });
+      ctx.applied?.push({ entity: "task", id: t.id as string, summary: `'${t.title}'을(를) ${label}(으)로 바꿨어요`, status });
       return { applied: true, taskId: t.id, before: t.status, after: status, note: "바꿨어요. 화면의 [되돌리기]로 되돌릴 수 있어요." };
     }
     case "requestStatusCheck": {

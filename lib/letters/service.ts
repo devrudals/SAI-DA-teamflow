@@ -136,15 +136,31 @@ export async function resoften(user: SessionUser, id: string, client?: ChatClien
   return view({ ...u, recipient_nickname: l.recipient_nickname }, r.attempts);
 }
 
-// 보낸 사람이 순화본을 직접 고침
-export async function editSoftened(user: SessionUser, id: string, softened: string) {
+// 보낸 사람이 초안을 고침: 순화본 직접 고치기, 받는 사람·익명 바꾸기(P5 편지 모드 카드). 보낸 사람만(아니면 404), 초안일 때만.
+// 익명을 바꾸면 순화본의 이름 경고를 다시 계산한다(익명으로 바꿨으면 [다시 다듬기]를 권함).
+export async function editDraft(user: SessionUser, id: string, edit: { softened?: string; recipient?: { type: "member"; memberId: string } | { type: "team" }; anonymous?: boolean }) {
   const l = await loadOwn(user, id);
   if (l.status !== "draft") throw new ApiError(409, "이미 보냈거나 보내지 않기로 한 편지예요.");
+  let recipientId = l.recipient_user_id as string | null;
+  if (edit.recipient) {
+    recipientId = edit.recipient.type === "member" ? edit.recipient.memberId : null;
+    if (recipientId === user.id) throw new ApiError(400, "자기 자신에게는 편지를 보낼 수 없어요.");
+    if (recipientId) {
+      const found = await db()`SELECT 1 FROM team_members WHERE team_id = ${l.team_id} AND user_id = ${recipientId}`;
+      if (!found.length) throw new ApiError(400, "받는 사람은 같은 팀의 팀원이어야 해요.");
+    }
+  }
+  const anonymous = edit.anonymous ?? (l.anonymous as boolean);
+  const softened = edit.softened ?? (l.softened as string);
   const original = decrypt(getTokenEncryptionKey(), l.original_enc as string, aad(id));
-  const warnings = checkSoftened(original, softened, { anonymous: l.anonymous as boolean, senderNames: await senderNames(user, l.team_id as string) });
-  const [u] = await db()`UPDATE letters SET softened = ${softened}, check_warnings = ${JSON.stringify(warnings)} WHERE id = ${id} AND status = 'draft' RETURNING *`;
-  return view({ ...u, recipient_nickname: l.recipient_nickname });
+  const warnings = checkSoftened(original, softened, { anonymous, senderNames: await senderNames(user, l.team_id as string) });
+  const [u] = await db()`
+    UPDATE letters SET softened = ${softened}, recipient_user_id = ${recipientId}, anonymous = ${anonymous}, check_warnings = ${JSON.stringify(warnings)}
+    WHERE id = ${id} AND status = 'draft' AND sender_user_id = ${user.id} RETURNING *`;
+  const [n] = recipientId ? await db()`SELECT nickname FROM users WHERE id = ${recipientId}` : [null];
+  return view({ ...u, recipient_nickname: n?.nickname ?? null });
 }
+export const editSoftened = (user: SessionUser, id: string, softened: string) => editDraft(user, id, { softened });
 
 // 보내지 않기(보류)
 export async function hold(user: SessionUser, id: string) {
