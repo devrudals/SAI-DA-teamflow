@@ -7,6 +7,7 @@ import type { Board } from "@/lib/model/board";
 import type { MyNudge } from "@/lib/saida/brief";
 import { DEMO_BOARD, DEMO_ME, DEMO_NUDGES, DEMO_TODAY } from "@/lib/demo/board";
 import { api, useMyTeams, type MyTeam } from "./teams";
+import { useDemoScene } from "./demo-scene";
 
 export type Source = { demo: boolean; base: string };
 const Ctx = createContext<Source>({ demo: false, base: "" });
@@ -88,5 +89,8 @@ export function useBoard(teamId: string | null) {
     load();
   }, [load]);
 
+  // /demo 시연 중이면 장면에 맞는 저장해 둔 팀 현황
+  const scene = useDemoScene();
+  if (demo && scene) return { board: scene.board, failed: false, reload: load };
   return { board: board && (demo || board.teamId === teamId) ? board : null, failed, reload: load };
 }

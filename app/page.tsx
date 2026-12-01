@@ -24,9 +24,12 @@ export default function LoginPage() {
 
         <KakaoLoginButton />
 
-        <Link href="/demo" className="btn btn-ghost btn-block">
-          예시 데이터로 둘러보기
+        <Link href="/tour" className="btn btn-secondary btn-block">
+          사이:다 둘러보기
         </Link>
+        <a href="/demo/home?scene=0" className="btn btn-ghost btn-block">
+          예시 데이터로 시연 보기
+        </a>
 
       </div>
 

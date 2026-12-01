@@ -4,6 +4,7 @@ import { groupByTopic, isAiSummary, topicResolved, weekTodo, type BoardDecision,
 import { briefLine, myOpenTasks, weekReply, type MyNudge } from "../lib/saida/brief.ts";
 import { DEMO_BOARD, DEMO_ME_ID, DEMO_NUDGES, DEMO_TODAY } from "../lib/demo/board.ts";
 import { buildMetro, stationText, stressBoard } from "../lib/model/metro.ts";
+import { DEMO_BOARD_BEFORE, DEMO_LETTER, LAST_SCENE, SCENES, demoBoard } from "../lib/demo/scenario.ts";
 import { attachResources, changedStations, extractResources, initial, meetingAgenda, peopleView, periodView } from "../lib/model/team-view.ts";
 
 const tests: [string, () => void][] = [];
@@ -155,6 +156,23 @@ t("회의 안건: 쟁점·확인 필요·3일 안 마감만, 없는 항목은 �
   const empty = meetingAgenda({ teamName: "팀", topics: [], tasks: [], decisions: [], clarifications: [] }, today);
   assert.equal(empty.count, 0);
   assert.ok(empty.text.includes("없어요"));
+});
+
+t("/demo 시연: 장면 7개(0~6), 건네기 전엔 예전 항목만, 정리 뒤엔 새 항목이 '바뀐 곳', 답·확인은 화면 상태만 바꿈", () => {
+  assert.equal(SCENES.length, 7);
+  assert.equal(LAST_SCENE, 6);
+  assert.ok(DEMO_BOARD_BEFORE.tasks.length < DEMO_BOARD.tasks.length && DEMO_BOARD_BEFORE.clarifications.length === 0);
+  const s0 = demoBoard({ scene: 0, answers: {}, acked: false });
+  assert.equal(s0, DEMO_BOARD_BEFORE);
+  const s2 = demoBoard({ scene: 2, answers: {}, acked: false });
+  assert.ok(s2.changed!.includes("decision:D-05") && !s2.changed!.includes("task:TK-01"), "예전부터 있던 일은 바뀐 곳이 아님");
+  const s4 = demoBoard({ scene: 4, answers: { "C-1": { assigneeUserId: "m2" }, "C-2": { due: "2026-12-02" } }, acked: true });
+  assert.equal(s4.clarifications.length, 0);
+  assert.equal(s4.tasks.find((x) => x.id === "TK-05")!.assignee!.name, "박서준");
+  assert.equal(s4.tasks.find((x) => x.id === "TK-04")!.due, "2026-12-02");
+  assert.deepEqual(s4.acks!["D-05"], { total: 5, acked: 4, mine: true });
+  assert.equal(DEMO_BOARD.acks!["D-05"].acked, 3, "원본 예시 데이터는 바뀌지 않음");
+  assert.ok(DEMO_LETTER.softened!.includes("내일까지") && !DEMO_LETTER.risk.flagged);
 });
 
 let pass = 0;

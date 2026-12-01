@@ -15,6 +15,10 @@ import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
 import { DEMO_LETTER_TEXT, LetterBar, LetterCard, makeDraft, type LetterDraft } from "@/components/saida/LetterMode";
+import { DemoReplay } from "@/components/saida/DemoReplay";
+import { AckBlock, type BoardActions } from "@/components/team/StationDetail";
+import { useDemoScene } from "@/lib/client/demo-scene";
+import { DEMO_LETTER, DEMO_REPLAY, DEMO_SUMMARY, LAST_SCENE } from "@/lib/demo/scenario";
 import type { Board, Clarification } from "@/lib/model/board";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
 import { rememberSince, useBoard, useMine, useSource, useToday } from "@/lib/client/source";
@@ -146,6 +150,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   compact?: boolean; // 아래에서 올라오는 대화 시트(따라다니는 작은 사이다가 이미 있으므로 큰 사이다를 그리지 않음)
 }) {
   const { demo, base } = useSource();
+  const scene = useDemoScene(); // /demo 시연 재생 중이면 장면 상태(정식 화면에서는 null)
   const params = useSearchParams();
   const key = `saida.chat.${board.teamId}`;
   const [items, setItems] = useState<Item[]>([]);
@@ -295,7 +300,59 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     cheer("send");
     exitLetter();
     push({ role: "saida", text: `사이다가 전했어요. ${d.toTeam ? "팀 전체" : d.recipientNickname ?? "받는 사람"} 편지함에 '사이다' 이름으로 도착했어요.${demo ? " (예시)" : ""}` });
+    if (scene) { sceneSent.current = true; if (scene.scene < LAST_SCENE) scene.goto(LAST_SCENE); }
   }
+
+  // ── /demo 시연 재생(설계 §8.1): 장면이 바뀌면 그 장면에 맞게 대화를 채운다(AI·서버 호출 없음) ──
+  const sceneSent = useRef(false);
+  const sceneSeen = useRef({ reset: -1, scene: -1 });
+  const demoSummary = useCallback(() => {
+    setItems((prev) => {
+      if (prev.some((i) => i.upload === DEMO_SUMMARY.uploadId)) return prev;
+      const next = [...prev, { id: `${Date.now()}-g`, role: "saida" as const, text: `주제 ${DEMO_SUMMARY.topics}개를 정리했어요. 해결 ${DEMO_SUMMARY.resolved}개, 확인 필요 ${DEMO_SUMMARY.checks}개예요. (예시)`, upload: DEMO_SUMMARY.uploadId }];
+      keep(key, next);
+      return next;
+    });
+  }, [key]);
+  /* eslint-disable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps -- 시연 장면이 바뀔 때만 대화를 채움 */
+  useEffect(() => {
+    if (!scene || compact) return;
+    const seen = sceneSeen.current;
+    if (seen.reset !== scene.resetCount) {
+      // [처음부터 다시]·?scene=N: 대화를 비우고 그 장면부터
+      if (seen.reset !== -1 || scene.resetCount > 0) { setItems([]); keep(key, []); exitLetter(); setGiving(false); sceneSent.current = false; }
+      seen.reset = scene.resetCount;
+    }
+    if (seen.scene === scene.scene) return;
+    seen.scene = scene.scene;
+    const n = scene.scene;
+    if (n === 1) setGiving(true);
+    if (n >= 2) { demoSummary(); setGiving(false); }
+    if (n === 5 && !letterOn) {
+      setLetterOn(true);
+      setLetterTo({ type: "member", memberId: "m3" });
+      setLetterItems([{ id: "L-demo-1", kind: "mine", text: DEMO_LETTER_TEXT }, { id: "L-demo-2", kind: "note", text: "(예시) 저장해 둔 순화 결과예요. 받는 사람·익명을 확인하고 [보내기]를 눌러 보세요." }, { id: "L-demo-3", kind: "card", draft: { ...DEMO_LETTER } }]);
+    }
+    if (n === LAST_SCENE && !sceneSent.current) letterSent(DEMO_LETTER);
+  }, [scene?.scene, scene?.resetCount]);
+  /* eslint-enable react-hooks/set-state-in-effect, react-hooks/exhaustive-deps */
+  // 바뀐 결정 개인 요청 카드의 [확인했어요](정식 화면): 본인 것만 저장, 팀에는 개수만
+  const realAck: BoardActions = {
+    demo: false,
+    edit: async () => null, revert: async () => null, changeDecision: async () => null,
+    ack: async (id, on) => {
+      const r = await api(`/api/decisions/${id}/ack`, { method: on ? "POST" : "DELETE" });
+      if (r.http === 200) { await onBoardChanged(); return null; }
+      return r.body.message;
+    },
+  };
+  const demoActions: BoardActions | null = scene ? {
+    demo: false,
+    edit: async () => "예시 화면에서는 저장하지 않아요.",
+    revert: async () => "예시 화면에서는 저장하지 않아요.",
+    changeDecision: async () => "예시 화면에서는 저장하지 않아요.",
+    ack: async (id, on) => { scene.ack(id, on); if (on && scene.scene === 4) window.setTimeout(() => scene.goto(5), 1200); return null; },
+  } : null;
 
   // 대화가 비면 사이다가 무대 가운데에 크게, 대화가 시작되면 위쪽 작은 아바타로(설계 §4.1)
   const started = items.length > 0 || letterOn;
@@ -305,10 +362,17 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   const hasChanges = !!brief && !brief.firstVisit && (brief.changed > 0 || brief.myDueToday > 0);
 
   // 파일 건네기(설계 §5): 끌어놓기·첨부하면 바로 읽고 정리한다
+  const [demoFile, setDemoFile] = useState(DEMO_REPLAY.file);
+  const demoGive = (name?: string) => {
+    setGiving(true);
+    if (!scene) return;
+    if (name) setDemoFile(name);
+    if (scene.scene === 0) scene.goto(1);
+  };
   const give = (f: File | undefined | null) => {
+    if (demo) { demoGive(f?.name); return; } // 예시 화면: 파일을 읽지 않고 저장해 둔 결과로 재생
     if (!f) return;
     setGiving(true);
-    if (demo) return;
     setGiveFailed(false);
     setFile((v) => ({ f, n: (v?.n ?? 0) + 1 }));
   };
@@ -337,7 +401,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   // 이번에 정리한 파일의 '확인 필요'는 대화에서 묻는다(업로드당 5개까지, 서버가 정함)
   // 대화에 남아 있는 정리 결과(같은 탭)의 업로드들 — 새로 고침해도 질문이 다시 보인다
   const askedUploads = new Set([...items.filter((i) => i.upload && !i.done).map((i) => i.upload!), ...(lastUpload ? [lastUpload] : [])]);
-  const questions = board.clarifications.filter((c) => c.uploadId && askedUploads.has(c.uploadId) && c.askInChat && c.status === "open");
+  const questions = board.clarifications.filter((c) => c.uploadId && askedUploads.has(c.uploadId) && c.askInChat && c.status === "open" && (!scene || scene.scene >= 3));
 
   // 파일을 끌어오면 사이다가 반긴다. 놓으면 건네기 칸을 연다
   const drag = {
@@ -350,11 +414,11 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   return (
     <div className={`talk ${ready ? "is-ready" : ""} ${dragging ? "is-dragging" : ""} ${compact ? "is-compact" : ""}`} {...drag}>
       {!compact && (
-        <div className={`talk-hero ${started && !busy ? "is-avatar" : "is-stage"} ${first ? "is-first" : ""}`}>
+        <div className={`talk-hero ${started && !busy && scene?.scene !== 1 ? "is-avatar" : "is-stage"} ${first ? "is-first" : ""}`}>
           <div className={`hero-figure ${celebrate ? "celebrate" : ""}`}>
-            <LiveSaida size={200} base={giveFailed ? "fail" : boardIsEmpty(board) ? "empty" : "idle"} mood={mood} analyzing={busy} pose={pending ? "thinking" : undefined} dragging={dragging} speaking={speaking} label="사이다" />
+            <LiveSaida size={200} base={giveFailed ? "fail" : boardIsEmpty(board) ? "empty" : "idle"} mood={mood} analyzing={busy || scene?.scene === 1} pose={pending ? "thinking" : undefined} dragging={dragging} speaking={speaking} label="사이다" />
           </div>
-          <p className="bubble" role="status"><TypedText text={dragging ? "여기에 놓아 주세요!" : busy ? "대화를 읽고 정리하고 있어요…" : giveFailed ? "정리하지 못한 부분이 있어요. 아래에서 다시 시도할 수 있어요." : heroText} /></p>
+          <p className="bubble" role="status"><TypedText text={dragging ? "여기에 놓아 주세요!" : busy || scene?.scene === 1 ? "대화를 읽고 정리하고 있어요…" : scene?.scene === 0 ? "예시 대화 파일을 저에게 끌어다 놓거나 [대화 파일 건네기]를 눌러 보세요!" : giveFailed ? "정리하지 못한 부분이 있어요. 아래에서 다시 시도할 수 있어요." : heroText} /></p>
           {hasChanges && !started && (
             <div className="brief-links">
               {brief.changed > 0 && <Link className="chip chip-sm" href={`${base}/team`}>바뀐 것 보기</Link>}
@@ -368,7 +432,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
       )}
 
       <div className="quick" role="group" aria-label="빠른 요청">
-        <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => setGiving((v) => !v)}><FileUp aria-hidden="true" className="chip-icon" />대화 파일 건네기</button>
+        <button type="button" className="chip chip-lg" aria-expanded={giving} onClick={() => (scene && scene.scene === 0 ? demoGive() : setGiving((v) => !v))}><FileUp aria-hidden="true" className="chip-icon" />대화 파일 건네기</button>
         <input ref={picker} type="file" accept=".csv,.txt,.md" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { give(e.target.files?.[0]); e.target.value = ""; }} />
         <button type="button" className={`chip chip-lg ${letterOn ? "is-on" : ""}`} aria-pressed={letterOn} onClick={() => (letterOn ? exitLetter() : enterLetter())}><HeartHandshake aria-hidden="true" className="chip-icon" />하기 어려운 말 전하기</button>
         <button type="button" className="chip chip-lg" onClick={askWeek}><CalendarCheck aria-hidden="true" className="chip-icon" />이번 주 내 할 일</button>
@@ -383,7 +447,17 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
       {giving && (
         <div className="give">
           {demo ? (
-            <p className="chat-msg chat-saida">(예시) 예시 화면에서는 파일을 읽거나 저장하지 않아요. 오른쪽 팀 현황이 파일을 정리한 예시 결과예요.</p>
+            scene?.scene === 1 ? <DemoReplay fileName={demoFile} onDone={() => { scene.goto(2); cheer("done"); }} />
+            : scene?.scene === 0 ? (
+              <div className="give-drop">
+                <p><strong>예시 파일을 사이다에게 끌어다 놓거나 아래 버튼을 눌러 주세요.</strong></p>
+                <p className="small muted">예시 화면은 파일을 읽거나 저장하지 않고, 저장해 둔 정리 결과로 재생해요(AI를 부르지 않아요).</p>
+                <div className="btn-row">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => demoGive()}>예시 파일 건네기</button>
+                  <a className="btn btn-ghost btn-sm" href="/demo/sample-team-chat.csv" download>예시 파일 내려받기</a>
+                </div>
+              </div>
+            ) : <p className="chat-msg chat-saida">(예시) 예시 파일을 정리한 결과가 오른쪽 팀 현황에 반영됐어요. 바뀐 곳은 반짝 표시돼요.</p>
           ) : file ? (
             <GiveFlow key={file.n} teamId={board.teamId} file={file.f} members={board.members} iConsented={iConsented} onBusy={setBusy} onFailed={setGiveFailed}
               onDone={onDone} onBoardChanged={onBoardChanged} onTeamChanged={onTeamChanged} />
@@ -404,7 +478,9 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             <p>카톡 알림을 받지 않고 있어서 리마인드는 이 화면과 편지함으로만 와요. <Link className="link" href={`${base}/settings`}>알림 설정</Link></p>
           </li>
         )}
-        {nudges.slice(0, 3).map((n) => {
+        {nudges.filter((n) => !scene || n.kind !== "decision_changed" || scene.scene >= 4).slice(0, 3).map((n) => {
+          const ackId = n.kind === "decision_changed" ? (n.linkPath?.match(/station=d:([\w-]+)/)?.[1] ?? null) : null;
+          const ack = ackId ? board.acks?.[ackId] : undefined;
           const Icon = n.kind === "opinion_request" ? MessageCircleQuestion : n.kind === "decision_changed" ? Repeat : Bell;
           return (
             <li key={n.id} className="chat-card">
@@ -414,6 +490,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
                 <p className="chat-card-title">{n.topic}</p>
                 {n.body && <p className="chat-card-line">{n.body}</p>}
                 {n.kind === "decision_changed" && <p className="chat-card-line"><Link className="link" href={`${base}/team${n.linkPath?.startsWith("/team?") ? n.linkPath.slice(5) : ""}`}>팀 현황에서 확인하기</Link></p>}
+                {ackId && ack && (demoActions || !demo) && <AckBlock ack={ack} decisionId={ackId} actions={demoActions ?? realAck} />}
                 <p className="chat-card-meta">
                   <span>{NUDGE_LABEL[n.kind] ?? "리마인드"}</span>
                   <span className="pill-mine">나만 보기</span>
@@ -437,7 +514,12 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             {m.undo && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => undo(m)}>{m.done ? "되돌렸어요" : "되돌리기"}</button>}
           </li>
         ))}
-        {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }} />)}
+        {scene?.scene === 2 && <li className="chat-msg chat-saida"><button type="button" className="chip chip-sm" onClick={() => scene.goto(3)}>확인 필요 {DEMO_SUMMARY.checks}개 답하기</button></li>}
+        {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }}
+          demoAnswer={scene ? (body) => {
+            scene.answer(q.id, body as { assigneeUserId?: string; due?: string; unknown?: true });
+            if (questions.length <= 1 && scene.scene === 3) window.setTimeout(() => scene.goto(4), 900);
+          } : undefined} />)}
         {letterItems.map((m) => m.kind === "card" && m.draft ? (
           <LetterCard key={m.id} draft={m.draft} members={board.members} demo={demo}
             onChange={(d) => setLetterItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, draft: d } : x)))}
@@ -448,6 +530,19 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             <p style={{ whiteSpace: "pre-wrap" }}>{m.text}</p>
           </li>
         ))}
+        {scene?.scene === LAST_SCENE && (
+          <li className="chat-card demo-end">
+            <span className="sr-only">사이다:</span>
+            <div className="chat-card-body">
+              <p className="chat-card-title">시연이 끝났어요{scene.elapsedSec !== null ? <span className="small muted num"> ({scene.elapsedSec}초)</span> : null}</p>
+              <p className="chat-card-line">파일 건네기 → 정리 → 확인 필요 → 결정 확인 → 편지 전달까지 AI 없이 저장해 둔 결과로 보여 드렸어요.</p>
+              <div className="btn-row">
+                <button type="button" className="btn btn-primary btn-sm" onClick={scene.reset}>처음부터 다시</button>
+                <Link className="btn btn-ghost btn-sm" href="/tour">둘러보기로</Link>
+              </div>
+            </div>
+          </li>
+        )}
         {pending && <li className="chat-msg chat-saida chat-pending"><p>{letterOn ? "사이다가 말을 다듬고 있어요…" : "사이다가 기록을 확인하고 있어요…(최대 30초)"}</p></li>}
       </ol>
 
@@ -492,13 +587,14 @@ function AnswerExtra({ a, base }: { a: Answer; base: string }) {
 }
 
 // '확인 필요' 질문 카드(설계 §5.6-3): 팀원 칩·날짜·끝났는지를 고르면 바로 반영. 파일을 올린 사람·팀장·담당자가 답할 수 있다
-function QuestionCard({ q, board, onAnswered }: { q: Clarification; board: Board; onAnswered: (done: boolean) => Promise<void> }) {
+function QuestionCard({ q, board, onAnswered, demoAnswer }: { q: Clarification; board: Board; onAnswered: (done: boolean) => Promise<void>; demoAnswer?: (body: Record<string, unknown>) => void }) {
   const [due, setDue] = useState("");
   const [msg, setMsg] = useState("");
   const [sending, setSending] = useState(false);
   const ask = q.field === "assignee" ? "누가 맡을까요?" : q.field === "due" ? "마감은 언제예요?" : "이 일은 끝났나요?";
   const why = q.reason === "conflict" ? "대화에서 서로 달라요." : q.reason === "unknown_name" ? "대화 속 이름이 팀원과 연결되지 않았어요." : q.reason === "vague_done" ? "끝났다는 말이 분명하지 않아요." : "대화에 없어요.";
   async function answer(body: Record<string, unknown>) {
+    if (demoAnswer) { demoAnswer(body); return; } // 예시: 저장하지 않고 화면 상태만
     setSending(true);
     const r = await api(`/api/clarifications/${q.id}/answer`, json("POST", body));
     setSending(false);

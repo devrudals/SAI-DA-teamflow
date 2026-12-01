@@ -13,6 +13,7 @@ import { FloatingSaida } from "@/components/saida/FloatingSaida";
 import { api } from "@/lib/client/teams";
 import { DEMO_ME } from "@/lib/demo/board";
 import { StatePanel } from "./StatePanel";
+import { DemoControls, DemoSceneProvider } from "@/lib/client/demo-scene";
 
 const NAV: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/home", label: "사이다", icon: MessageCircle },
@@ -38,12 +39,14 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
 
   return (
     <SourceProvider demo={demo}>
+      <MaybeScene demo={demo}>
       <PresenceProvider floating={floating}>
       <div className="shell" data-skin="v2" data-tabroot={tabRoot ? "" : undefined}>
         {demo && (
           <div className="demo-banner" role="note">
             <strong>예시 데이터</strong>
-            <span id="demo-note">실제 사람·대화가 아닌 가상 데이터로 보여 주는 화면이에요. 저장·발송 버튼은 눌러도 동작하지 않아요. <Link href="/" className="link">처음으로</Link></span>
+            <span id="demo-note"><span className="demo-note-long">실제 사람·대화가 아닌 가상 데이터예요. AI를 부르지 않고 저장해 둔 결과로 재생하며, 저장·발송하지 않아요.</span><span className="demo-note-short">가상 데이터, AI·저장·발송 없음.</span> <Link href="/tour" className="link">둘러보기</Link> <Link href="/" className="link">처음으로</Link></span>
+            <DemoControls />
           </div>
         )}
         <header className="topbar">
@@ -75,8 +78,14 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
         {demo && <StatePanel />}
       </div>
       </PresenceProvider>
+      </MaybeScene>
     </SourceProvider>
   );
+}
+
+// /demo에서만 시연 장면 상태를 둔다(정식 화면에는 없음)
+function MaybeScene({ demo, children }: { demo: boolean; children: React.ReactNode }) {
+  return demo ? <DemoSceneProvider>{children}</DemoSceneProvider> : <>{children}</>;
 }
 
 // 오른쪽 위 프로필 메뉴: 설정·팀 관리·로그아웃. Esc·바깥 클릭·이동하면 닫힌다.

@@ -4053,3 +4053,227 @@ html.sheet-open body {
     display: none;
   }
 }
+
+/* ── P6 /demo 시연 재생: 발표자용 조작(예시 데이터 배너 안, 흐림 없음) ── */
+.demo-banner {
+  flex-wrap: wrap;
+}
+
+.demo-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.demo-scene {
+  font-weight: 800;
+  color: var(--deep-ink);
+}
+
+.demo-ctl {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--deep-green);
+  color: var(--on-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.demo-ctl + .demo-ctl {
+  background: #fff;
+  color: var(--deep-green);
+  box-shadow: inset 0 0 0 1.5px var(--deep-green);
+}
+
+.demo-ctl:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.shell[data-skin="v2"] .chat-card.demo-end {
+  grid-template-columns: minmax(0, 1fr);
+  background: rgb(189 244 59 / 34%);
+}
+
+/* ── P6 /tour 둘러보기(설계 §8.2): 바탕 위 유리 한 겹(흐림 1개), 카드는 흐림 없는 반투명 ── */
+.tour {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 40px 0 56px;
+}
+
+.tour-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 32px 32px 28px;
+  border-radius: var(--r-panel);
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+}
+
+.tour-brand {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--deep-green);
+}
+
+.tour-title {
+  font-size: clamp(26px, 4vw, 40px);
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+  color: var(--deep-ink);
+}
+
+.tour-lead {
+  max-width: 720px;
+  font-size: 17px;
+}
+
+.tour-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tour-h {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--deep-green);
+}
+
+.tour-problems {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.tour-problem,
+.tour-card,
+.tour-future li {
+  border-radius: var(--r-card);
+  background: var(--glass-2);
+  box-shadow: var(--glass-hi), 0 8px 24px -18px rgb(16 77 57 / 35%);
+}
+
+.tour-problem {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px;
+}
+
+.tour-problem h3,
+.tour-future h3 {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.tour-num {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--soda-lime);
+  color: var(--deep-green);
+  font-weight: 900;
+}
+
+.tour-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.tour-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 18px 16px;
+}
+
+.tour-card-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--deep-ink);
+}
+
+.tour-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.tour-dl dt {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--deep-green);
+}
+
+.tour-dl dd {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.tour-go {
+  align-self: flex-start;
+}
+
+.tour-future {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.tour-future li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 16px;
+  background: rgb(255 255 255 / 55%);
+}
+
+.tour-pill {
+  align-self: start;
+  padding: 1px 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--deep-green);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tour-foot {
+  display: flex;
+  justify-content: center;
+}
+
+@media (max-width: 600px) {
+  .tour { padding-top: 20px; }
+  .tour-hero { padding: 22px 18px; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .tour-hero { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+.demo-note-short { display: none; }
+@media (max-width: 700px) {
+  .demo-note-long { display: none; }
+  .demo-note-short { display: inline; }
+  .demo-banner { gap: 4px 8px; padding-block: 6px; }
+  .demo-controls { margin-left: 0; }
+}
