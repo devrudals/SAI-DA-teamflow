@@ -125,7 +125,8 @@ export async function decideExtraction(id: string, actor: Actor, input: DecideIn
       // 고른 칸만 기존 업무에 반영(안 고르면 비교에서 '바뀜'으로 나온 칸). 후보에 값이 없는 칸은 건드리지 않는다
       const ch = (content.compare as CompareResult | undefined)?.changes;
       const fields = new Set<MergeField>(merge?.fields ?? [
-        ...(ch?.title.changed ? ["title" as const] : []), ...(ch?.assignee.changed ? ["assignee" as const] : []), ...(ch?.due.changed ? ["due" as const] : []),
+        // 제목은 기본으로 바꾸지 않는다(화면의 기본 체크와 같음). 바꾸려면 fields에 title을 직접 넣는다
+        ...(ch?.assignee.changed ? ["assignee" as const] : []), ...(ch?.due.changed ? ["due" as const] : []),
         ...(ch?.requirements.changed ? ["requirements" as const] : []), ...(isDone ? ["status" as const] : []),
       ]);
       // 다른 사람이 맡은 업무의 담당·마감·상태는 그 사람이나 팀장만(팀 현황 고치기와 같은 규칙)

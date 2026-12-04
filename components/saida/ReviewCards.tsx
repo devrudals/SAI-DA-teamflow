@@ -149,7 +149,8 @@ function TaskCard({ e, members, busy, decide }: { e: Ex; members: BoardMember[];
   const c = e.content;
   const cmp = c.compare as Cmp | undefined;
   const best = cmp?.type === "possible_duplicate" ? cmp.bestMatch : null;
-  const changed = (Object.keys(FIELD) as Field[]).filter((f) => cmp?.changes?.[f]?.changed);
+  // 기본 체크는 바뀐 담당자·마감·수행 조건만. 제목은 바뀌었어도 체크하지 않는다(비슷하지만 다른 일에 [반영]하면 기존 업무 제목이 바뀌므로, 필요하면 직접 체크)
+  const changed = (["assignee", "due", "requirements"] as Field[]).filter((f) => cmp?.changes?.[f]?.changed);
   const done = c.status === "done";
   const [fields, setFields] = useState<Set<Field>>(new Set(changed));
   const [editing, setEditing] = useState(false);
