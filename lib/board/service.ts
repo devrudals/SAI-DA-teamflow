@@ -13,12 +13,15 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
                (SELECT max(created_at) FROM uploads WHERE team_id = ${teamId} AND reverted_at IS NULL) AS last_upload_at FROM teams WHERE id = ${teamId}`,
     sql`SELECT tm.user_id, u.nickname, tm.role, tm.consented_at FROM team_members tm JOIN users u ON u.id = tm.user_id WHERE tm.team_id = ${teamId} ORDER BY tm.joined_at`,
     sql`SELECT t.id, t.title, t.assignee_user_id, u.nickname AS assignee_name, to_char(t.due, 'YYYY-MM-DD') AS due, t.due_computed, t.status,
-               t.evidence_message_ids, t.done_evidence_message_ids, t.origin, t.upload_id, t.topic_id, t.assigned_by, ab.nickname AS assigned_by_name,
-               t.edited_by, eb.nickname AS edited_by_name, t.edited_at, t.created_at
+               t.evidence_message_ids, t.done_evidence_message_ids, t.assignee_alias, t.origin, t.upload_id, t.topic_id, t.assigned_by, ab.nickname AS assigned_by_name,
+               t.edited_by, eb.nickname AS edited_by_name, t.edited_at, t.created_at, t.requirements, x.decided_by AS approved_by, ap.nickname AS approved_by_name
         FROM tasks t LEFT JOIN users u ON u.id = t.assignee_user_id LEFT JOIN users ab ON ab.id = t.assigned_by LEFT JOIN users eb ON eb.id = t.edited_by
+             LEFT JOIN extractions x ON x.id = t.source_extraction_id AND x.status = 'approved' LEFT JOIN users ap ON ap.id = x.decided_by
         WHERE t.team_id = ${teamId} AND t.reverted_at IS NULL ORDER BY t.due NULLS LAST, t.created_at`,
-    sql`SELECT d.id, d.content, d.kind, d.evidence_message_ids, d.supersedes_id, d.origin, d.upload_id, d.topic_id, d.edited_by, eb.nickname AS edited_by_name, d.edited_at, d.created_at
-        FROM decisions d LEFT JOIN users eb ON eb.id = d.edited_by WHERE d.team_id = ${teamId} AND d.reverted_at IS NULL ORDER BY d.created_at DESC`,
+    sql`SELECT d.id, d.content, d.kind, d.evidence_message_ids, d.supersedes_id, d.origin, d.upload_id, d.topic_id, d.edited_by, eb.nickname AS edited_by_name, d.edited_at, d.created_at,
+               x.decided_by AS approved_by, ap.nickname AS approved_by_name
+        FROM decisions d LEFT JOIN users eb ON eb.id = d.edited_by
+             LEFT JOIN extractions x ON x.id = d.source_extraction_id AND x.status = 'approved' LEFT JOIN users ap ON ap.id = x.decided_by WHERE d.team_id = ${teamId} AND d.reverted_at IS NULL ORDER BY d.created_at DESC`,
     sql`SELECT n.id, n.kind, n.title, n.body, n.created_at, n.notice_key, u.nickname AS author
         FROM notices n LEFT JOIN users u ON u.id = n.created_by WHERE n.team_id = ${teamId} ORDER BY n.created_at DESC LIMIT 30`,
     sql`SELECT p.id, p.title, p.origin, p.upload_id, p.edited_by, eb.nickname AS edited_by_name, p.edited_at, p.created_at
@@ -53,6 +56,7 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     uploadId: (r.upload_id as string | null) ?? null,
     editedBy: person(r.edited_by as string | null, r.edited_by_name as string | null),
     editedAt: r.edited_at ? new Date(r.edited_at as string).toISOString() : null,
+    approvedBy: person((r.approved_by as string | null) ?? null, (r.approved_by_name as string | null) ?? null),
   });
   // 바뀐 결정 확인: 팀에는 "N명 중 M명"만, 누가 눌렀는지는 본인 것만
   const changedIds = decisions.filter((d) => d.supersedes_id).map((d) => d.id as string);
@@ -83,6 +87,17 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     ORDER BY m.sent_at DESC LIMIT 200`;
   const resources = extractResources(resMsgs.map((m) => ({ id: m.id as string, sentAt: new Date(m.sent_at).toISOString(), sender: (m.sender_name as string) || "회의록·문서", text: m.content as string })));
 
+  // 연결 안 된 대화 속 이름(이름만), 되돌릴 수 있는 정리 실행, 다시 정리할 수 있는 업로드, 반영 대기 수(P8: 승인 전 후보는 현황에 넣지 않고 개수만)
+  const [unlinked, runs, ups, [pend]] = await Promise.all([
+    sql`SELECT DISTINCT m.sender_name AS name FROM chat_messages m WHERE m.team_id = ${teamId} AND NOT m.is_system AND m.sender_name <> ''
+          AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = ${teamId} AND m.sender_name = ANY(tm.aliases)) ORDER BY 1 LIMIT 30`,
+    sql`SELECT id, kind, created_at, summary FROM ai_runs WHERE team_id = ${teamId} AND reverted_at IS NULL ORDER BY created_at DESC LIMIT 3`,
+    sql`SELECT u.id, u.created_at, u.format, (SELECT count(*) FROM chat_messages c WHERE c.upload_id = u.id AND NOT c.is_system)::int AS messages
+          FROM uploads u WHERE u.team_id = ${teamId} AND u.reverted_at IS NULL AND u.reanalysis_of IS NULL ORDER BY u.created_at DESC LIMIT 10`,
+    sql`SELECT (SELECT count(*) FROM extractions WHERE team_id = ${teamId} AND status = 'pending' AND kind IN ('task', 'decision', 'undecided', 'issue'))::int
+             + (SELECT count(*) FROM proposals p JOIN tasks t ON t.id = p.task_id WHERE p.team_id = ${teamId} AND p.status = 'pending' AND t.reverted_at IS NULL)::int AS n`,
+  ]);
+
   const notesBy = new Map<string | null, typeof notes>();
   for (const n of notes) notesBy.set(n.topic_id ?? null, [...(notesBy.get(n.topic_id ?? null) ?? []), n]);
 
@@ -103,12 +118,14 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
       topicId: r.topic_id ?? null,
       title: r.title,
       assignee: person(r.assignee_user_id, r.assignee_name),
+      assigneeAlias: r.assignee_user_id ? null : ((r.assignee_alias as string | null) ?? null),
       assignedBy: r.assigned_by && r.assigned_by !== r.assignee_user_id ? person(r.assigned_by, r.assigned_by_name) : null,
       due: r.due ?? null,
       dueComputed: r.due_computed,
       status: r.status,
       evidence: evidence(r.evidence_message_ids),
       doneEvidence: evidence(r.done_evidence_message_ids ?? []),
+      requirements: (r.requirements as string | null) ?? null,
       createdAt: new Date(r.created_at).toISOString(),
     })),
     decisions: decisions.map((r): BoardDecision => ({
@@ -132,5 +149,9 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     changed,
     acks,
     resources,
+    unlinkedNames: unlinked.map((r) => r.name as string),
+    runs: runs.map((r) => ({ id: r.id as string, kind: r.kind as "regroup" | "reanalyze", createdAt: new Date(r.created_at as string).toISOString(), summary: (r.summary as Record<string, number>) ?? {} })),
+    pending: (pend?.n as number) ?? 0,
+    uploads: ups.filter((u) => (u.messages as number) > 0).map((u) => ({ id: u.id as string, createdAt: new Date(u.created_at as string).toISOString(), format: u.format as string, messages: u.messages as number })),
   };
 }

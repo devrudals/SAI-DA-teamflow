@@ -9,8 +9,9 @@ const COLUMNS: Record<Entity, Record<string, string>> = {
   topic: { title: "text", reverted_at: "timestamptz", merged_into: "uuid", edited_by: "uuid", edited_at: "timestamptz" },
   topic_note: { content: "text", topic_id: "uuid", reverted_at: "timestamptz", edited_by: "uuid", edited_at: "timestamptz" },
   task: {
-    title: "text", assignee_user_id: "uuid", assigned_by: "uuid", assigned_via: "text", due: "date", due_computed: "boolean", status: "text",
+    title: "text", assignee_user_id: "uuid", assignee_alias: "text", assigned_by: "uuid", assigned_via: "text", due: "date", due_computed: "boolean", status: "text",
     done_evidence_message_ids: "uuid[]", topic_id: "uuid", reverted_at: "timestamptz", edited_by: "uuid", edited_at: "timestamptz",
+    requirements: "text", evidence_message_ids: "uuid[]",
   },
   decision: { content: "text", kind: "text", topic_id: "uuid", supersedes_id: "uuid", reverted_at: "timestamptz", edited_by: "uuid", edited_at: "timestamptz" },
   clarification: { status: "text", answer: "jsonb", answered_by: "uuid", answered_at: "timestamptz" },
@@ -41,15 +42,15 @@ export async function currentValues(entity: Entity, id: string, keys: string[]):
   return r;
 }
 
-export type LogInput = { teamId: string; entity: Entity | "upload"; entityId: string; action: string; before: Row | null; after: Row | null; actor: string | null; uploadId: string | null };
+export type LogInput = { teamId: string; entity: Entity | "upload"; entityId: string; action: string; before: Row | null; after: Row | null; actor: string | null; uploadId: string | null; runId?: string | null };
 
 export function insertLogs(sql: Sql, logs: LogInput[]) {
   if (!logs.length) return null;
   return sql`
-    INSERT INTO change_log (team_id, entity, entity_id, action, before, after, actor_user_id, upload_id)
-    SELECT t, e, i, a, b::jsonb, f::jsonb, u, up
+    INSERT INTO change_log (team_id, entity, entity_id, action, before, after, actor_user_id, upload_id, run_id)
+    SELECT t, e, i, a, b::jsonb, f::jsonb, u, up, r
     FROM unnest(${logs.map((l) => l.teamId)}::uuid[], ${logs.map((l) => l.entity)}::text[], ${logs.map((l) => l.entityId)}::uuid[],
                 ${logs.map((l) => l.action)}::text[], ${logs.map((l) => (l.before ? JSON.stringify(l.before) : null))}::text[],
-                ${logs.map((l) => (l.after ? JSON.stringify(l.after) : null))}::text[], ${logs.map((l) => l.actor)}::uuid[], ${logs.map((l) => l.uploadId)}::uuid[])
-      AS x(t, e, i, a, b, f, u, up)`;
+                ${logs.map((l) => (l.after ? JSON.stringify(l.after) : null))}::text[], ${logs.map((l) => l.actor)}::uuid[], ${logs.map((l) => l.uploadId)}::uuid[], ${logs.map((l) => l.runId ?? null)}::uuid[])
+      AS x(t, e, i, a, b, f, u, up, r)`;
 }

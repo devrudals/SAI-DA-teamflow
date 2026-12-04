@@ -57,14 +57,26 @@ export const MappingBody = z.object({
     .max(200),
 });
 
+// 반영 대기 후보 결정(P8): [반영]=approve, [고쳐서 반영]=edit, [무시]=reject. target이 merge면 기존 업무에 합치고(fields로 반영할 칸을 고름), new나 없으면 새 업무
+const MergeTarget = z.union([
+  z.object({ mode: z.literal("new") }),
+  z.object({ mode: z.literal("merge"), taskId: IdSchema, fields: z.array(z.enum(["title", "assignee", "due", "requirements", "status"])).max(5).optional() }),
+]);
 export const ExtractionDecisionBody = z.discriminatedUnion("decision", [
-  z.object({ decision: z.literal("approve") }),
+  z.object({ decision: z.literal("approve"), target: MergeTarget.optional() }),
   z.object({ decision: z.literal("reject") }),
   z.object({
     decision: z.literal("edit"),
-    edited: z.record(z.string(), z.union([z.string().max(500), z.null()])),
+    edited: z.record(z.string(), z.union([z.string().max(2000), z.null()])),
+    target: MergeTarget.optional(),
   }),
 ], { error: "decision은 approve, reject, edit 중 하나여야 해요." });
+
+// [한 번에 반영]: 서버가 겹침·빈칸 없는 것만 다시 골라 반영
+export const ApproveManyBody = z.object({
+  extractions: z.array(IdSchema).max(100).default([]),
+  proposals: z.array(IdSchema).max(100).default([]),
+});
 
 // 업무·결정
 export const TaskStatusSchema = z.enum(["planned", "in_progress", "done", "needs_check"]);
@@ -89,9 +101,11 @@ export const DecisionsQuery = z.object({
   to: DateSchema.optional(),
 });
 
-export const ProposalDecisionBody = z.object({
-  decision: z.enum(["approve", "reject"], { error: "decision은 approve 또는 reject여야 해요." }),
-});
+export const ProposalDecisionBody = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("approve") }),
+  z.object({ decision: z.literal("reject") }),
+  z.object({ decision: z.literal("edit"), edited: z.record(z.string(), z.union([z.string().max(2000), z.null()])) }),
+], { error: "decision은 approve, reject, edit 중 하나여야 해요." });
 
 // 편지
 export const LetterDraftBody = z.object({
@@ -174,3 +188,6 @@ export const EditItemBody = z.discriminatedUnion("entity", [
 ], { error: "고칠 항목(entity)은 task, decision, topic_note, topic 중 하나여야 해요." })
   .refine((b) => Object.keys(b.set).length === 1 || (b.entity === "task" && Object.keys(b.set).length >= 1), { message: "한 번에 하나만 고쳐 주세요(업무는 여러 칸을 함께 고칠 수 있어요).", path: ["set"] });
 export const ChangeDecisionBody = z.object({ decisionId: IdSchema, content: Title(300) });
+// 실제 데이터 정리 개선(A55~): 다시 정리할 업로드, 정리 실행 되돌리기
+export const ReanalyzeBody = z.object({ uploadId: IdSchema });
+export const RunRevertBody = z.object({ runId: IdSchema });

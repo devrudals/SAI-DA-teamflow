@@ -10,6 +10,7 @@ import { Badge, Meta, Missing, StatusBadge } from "@/components/ui";
 import { StatusFigure } from "@/components/Saida";
 import { Metro } from "@/components/team/Metro";
 import { AckBlock, ResourceList, StationDetail, type BoardActions } from "@/components/team/StationDetail";
+import { NameLinker, OrganizeTools } from "@/components/team/OrganizeTools";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { boardIsEmpty, weekTodo, type Board, type BoardTask } from "@/lib/model/board";
 import { buildMetro, type Station } from "@/lib/model/metro";
@@ -84,6 +85,7 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
           <Link className="btn btn-secondary btn-sm" href={`${base}/home?give=1`}>대화 파일 건네기</Link>
           <Link className="btn btn-ghost btn-sm" href={`${base}/teams/new`}>팀원 초대하기</Link>
         </div>
+        <PendingNote board={board} base={base} />
         {children}
         <FutureNote />
       </section>
@@ -95,100 +97,143 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
   const changedDecisions = board.decisions.filter((d) => d.supersedesId && board.acks?.[d.id]).slice(0, 5);
   const newCount = changed.stations.size + (board.changed ?? []).filter((k) => k.startsWith("notice:")).length;
 
+  const ackRow = changedDecisions[0] ? board.acks?.[changedDecisions[0].id] : undefined;
+  const lastRun = board.runs?.[0]?.createdAt ?? null;
+  const lastSorted = [board.lastUploadAt, lastRun].filter(Boolean).sort().at(-1) ?? null;
+  const pv = periodView(board.period, today);
+  const loose = metro.lines.find((l) => l.topicId === null)?.stations.length ?? 0;
+
+  const views = (
+    <div className="board-block">
+      <div className="view-tabs" role="tablist" aria-label="팀 현황 보기">
+        {([["metro", "주제별 노선도"], ["people", "사람별"], ["resources", `대화 속 자료 ${board.resources?.length ?? 0}`]] as const).map(([k, l]) => (
+          <button key={k} type="button" role="tab" id={`vt-${k}`} aria-controls={`vp-${k}`} aria-selected={view === k} tabIndex={view === k ? 0 : -1} className={`view-tab ${view === k ? "is-on" : ""}`}
+            onClick={() => setView(k)}
+            onKeyDown={(e) => {
+              const order: View[] = ["metro", "people", "resources"];
+              const i = order.indexOf(view);
+              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                const next = order[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3];
+                setView(next);
+                document.getElementById(`vt-${next}`)?.focus();
+              }
+            }}>{l}</button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`vp-${view}`} aria-labelledby={`vt-${view}`}>
+        {view === "metro" && <Metro metro={metro} today={today} onSelect={(s) => setSelected(s.id)} highlight={highlight} changedLines={changed.lines} resourceCount={attached.byStation} />}
+        {view === "people" && <PeopleView board={board} today={today} onOpen={(id) => setSelected(`t:${id}`)} />}
+        {view === "resources" && <ResourcesView board={board} metro={metro} attached={attached} />}
+      </div>
+      {view === "metro" && loose > 0 && metro.lines.length > 0 && (
+        <p className="small muted">&lsquo;주제 없이 정리된 항목&rsquo;이 {loose}개예요. 아래 [주제 다시 묶기]로 주제별로 나눌 수 있어요.</p>
+      )}
+    </div>
+  );
+  const todoBlock = (
+    <div className="board-block side-card">
+      <h3 className="board-h">이번 주 할 일 <span className="muted small">{todo.length}개</span></h3>
+      {todo.length === 0 ? <p className="muted small">이번 주에 마감인 일은 없어요.</p> : (
+        <ul className="todo-list">
+          {todo.map((t) => <TodoRow key={t.id} t={t} today={today} fresh={highlight.has(`t:${t.id}`)} onOpen={() => setSelected(`t:${t.id}`)} />)}
+        </ul>
+      )}
+    </div>
+  );
+  const changedBlock = changedDecisions.length > 0 && (
+    <div className="board-block side-card">
+      <h3 className="board-h">바뀐 결정 <span className="muted small">{changedDecisions.length}개</span></h3>
+      <ul className="changed-list">
+        {changedDecisions.map((d) => {
+          const before = board.decisions.find((x) => x.id === d.supersedesId);
+          return (
+            <li key={d.id} className="changed-row">
+              <button type="button" className="link-button changed-title" onClick={() => setSelected(`d:${d.id}`)}>◇ {d.content}</button>
+              {before && <p className="small muted">바뀌기 전: {before.content}</p>}
+              <AckBlock ack={board.acks![d.id]} decisionId={d.id} actions={actions} />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+  const checksBlock = checks.length > 0 && (
+    <div className="board-block side-card">
+      <h3 className="board-h">확인 필요 <span className="muted small">{checks.length}개</span></h3>
+      <ul className="check-list">
+        {checks.map((c) => (
+          <li key={c.id}>
+            <button type="button" className="link-button" onClick={() => setSelected(`t:${c.taskId}`)}>{c.taskTitle}</button>
+            <span className="small muted">{c.field === "done" ? "끝났는지 분명하지 않아요" : `${c.field === "assignee" ? "담당자" : "마감"}${c.reason === "conflict" ? "가 대화에서 서로 달라요" : c.reason === "unknown_name" ? "가 팀원과 연결되지 않았어요" : "가 대화에 없어요"}`}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  const noticeBlock = (
+    <div className="board-block side-card">
+      <h3 className="board-h">팀 공지·리마인드</h3>
+      {board.notices.length === 0 ? <p className="muted small">아직 팀 공지가 없어요.</p> : (
+        <ul className="list">
+          {board.notices.slice(0, compact ? 3 : 10).map((n) => (
+            <li key={n.id} className={`notice-row ${(board.changed ?? []).includes(`notice:${n.id}`) ? "is-new" : ""}`}>
+              <Badge tone={n.kind === "deadline" ? "warning" : n.kind === "opinion_request" ? "primary" : "neutral"}>{NOTICE_LABEL[n.kind]}</Badge>
+              <div>
+                <p className="task-title">{n.title}</p>
+                {n.body && <p className="small">{n.body}</p>}
+                <p className="muted small"><Meta items={[n.author, formatDateTime(n.createdAt)]} /></p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {children}
+    </div>
+  );
+
   return (
-    <section className={`panel ${compact ? "panel-compact" : ""}`} aria-labelledby="board-title">
+    <section className={`panel ${compact ? "panel-compact" : "panel-full"}`} aria-labelledby="board-title">
       <PanelHead board={board} standalone={standalone}>
         <button type="button" className="btn btn-ghost btn-sm" aria-expanded={agenda} onClick={() => setAgenda((v) => !v)}>회의 안건 만들기</button>
       </PanelHead>
       {agenda && <AgendaBox board={board} today={today} onClose={() => setAgenda(false)} />}
 
+      {/* 요약 타일(설계 §6 대시보드): 남은 기간·이번 주 할 일·확인 필요·바뀐 결정 확인·마지막 정리. 숫자는 팀 현황 데이터에서만 */}
+      <ul className="tiles" aria-label="팀 현황 요약">
+        <li className="tile"><span className="tile-label">남은 기간</span><span className="tile-value num">{!pv.known ? "정보 없음" : pv.state === "after" ? "끝남" : pv.state === "before" ? `시작 D-${-pv.elapsedDays}` : pv.left === 0 ? "오늘 끝" : `D-${pv.left}`}</span></li>
+        <li className="tile"><span className="tile-label">이번 주 할 일</span><span className="tile-value num">{todo.length}개</span></li>
+        <li className={`tile ${checks.length ? "is-warn" : ""}`}><span className="tile-label">확인 필요</span><span className="tile-value num">{checks.length}개</span></li>
+        <li className="tile"><span className="tile-label">바뀐 결정 확인</span><span className="tile-value num">{ackRow ? `${ackRow.acked}/${ackRow.total}명` : "없음"}</span></li>
+        <li className="tile"><span className="tile-label">마지막 정리</span><span className="tile-value tile-small num">{lastSorted ? formatDateTime(lastSorted) : "아직 없음"}</span></li>
+      </ul>
+
       <PeriodBar board={board} today={today} />
+
+      <PendingNote board={board} base={base} />
 
       {newCount > 0 && (
         <p className="changed-note small" role="status">지난번 이후 바뀐 곳 <b className="num">{newCount}</b>개를 <span className="glow-sample" aria-hidden="true" />반짝 표시했어요.</p>
       )}
 
-      {changedDecisions.length > 0 && (
-        <div className="board-block">
-          <h3 className="board-h">바뀐 결정 <span className="muted small">{changedDecisions.length}개</span></h3>
-          <ul className="changed-list">
-            {changedDecisions.map((d) => {
-              const before = board.decisions.find((x) => x.id === d.supersedesId);
-              return (
-                <li key={d.id} className="changed-row">
-                  <button type="button" className="link-button changed-title" onClick={() => setSelected(`d:${d.id}`)}>◇ {d.content}</button>
-                  {before && <p className="small muted">바뀌기 전: {before.content}</p>}
-                  <AckBlock ack={board.acks![d.id]} decisionId={d.id} actions={actions} />
-                </li>
-              );
-            })}
-          </ul>
+      <div className="board-grid">
+        <div className="board-main">
+          {compact && changedBlock}
+          {compact && todoBlock}
+          {views}
+          <OrganizeTools board={board} onChanged={onChanged} />
+          <NameLinker board={board} onChanged={onChanged} />
         </div>
-      )}
-
-      <div className="board-block">
-        <h3 className="board-h">이번 주 할 일 <span className="muted small">{todo.length}개</span></h3>
-        {todo.length === 0 ? <p className="muted small">이번 주에 마감인 일은 없어요.</p> : (
-          <ul className="todo-list">
-            {todo.map((t) => <TodoRow key={t.id} t={t} today={today} fresh={highlight.has(`t:${t.id}`)} onOpen={() => setSelected(`t:${t.id}`)} />)}
-          </ul>
+        {!compact && (
+          <div className="board-side">
+            {todoBlock}
+            {checksBlock}
+            {changedBlock}
+            {noticeBlock}
+          </div>
         )}
       </div>
-
-      <div className="board-block">
-        <div className="view-tabs" role="tablist" aria-label="팀 현황 보기">
-          {([["metro", "주제별 노선도"], ["people", "사람별"], ["resources", `대화 속 자료 ${board.resources?.length ?? 0}`]] as const).map(([k, l]) => (
-            <button key={k} type="button" role="tab" id={`vt-${k}`} aria-controls={`vp-${k}`} aria-selected={view === k} tabIndex={view === k ? 0 : -1} className={`view-tab ${view === k ? "is-on" : ""}`}
-              onClick={() => setView(k)}
-              onKeyDown={(e) => {
-                const order: View[] = ["metro", "people", "resources"];
-                const i = order.indexOf(view);
-                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                  const next = order[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3];
-                  setView(next);
-                  document.getElementById(`vt-${next}`)?.focus();
-                }
-              }}>{l}</button>
-          ))}
-        </div>
-        <div role="tabpanel" id={`vp-${view}`} aria-labelledby={`vt-${view}`}>
-          {view === "metro" && <Metro metro={metro} today={today} onSelect={(s) => setSelected(s.id)} highlight={highlight} changedLines={changed.lines} resourceCount={attached.byStation} />}
-          {view === "people" && <PeopleView board={board} today={today} onOpen={(id) => setSelected(`t:${id}`)} />}
-          {view === "resources" && <ResourcesView board={board} metro={metro} attached={attached} />}
-        </div>
-      </div>
-
-      {checks.length > 0 && (
-        <div className="board-block">
-          <h3 className="board-h">확인 필요 <span className="muted small">{checks.length}개</span></h3>
-          <ul className="bullet small">
-            {checks.map((c) => (
-              <li key={c.id}>
-                <button type="button" className="link-button" onClick={() => setSelected(`t:${c.taskId}`)}>{c.taskTitle}</button>: {c.field === "done" ? "끝났는지 분명하지 않아요" : `${c.field === "assignee" ? "담당자" : "마감"}${c.reason === "conflict" ? "가 대화에서 서로 달라요" : c.reason === "unknown_name" ? "가 팀원과 연결되지 않았어요" : "가 대화에 없어요"}`}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="board-block">
-        <h3 className="board-h">팀 공지·리마인드</h3>
-        {board.notices.length === 0 ? <p className="muted small">아직 팀 공지가 없어요.</p> : (
-          <ul className="list">
-            {board.notices.slice(0, compact ? 3 : 10).map((n) => (
-              <li key={n.id} className={`notice-row ${(board.changed ?? []).includes(`notice:${n.id}`) ? "is-new" : ""}`}>
-                <Badge tone={n.kind === "deadline" ? "warning" : n.kind === "opinion_request" ? "primary" : "neutral"}>{NOTICE_LABEL[n.kind]}</Badge>
-                <div>
-                  <p className="task-title">{n.title}</p>
-                  {n.body && <p className="small">{n.body}</p>}
-                  <p className="muted small"><Meta items={[n.author, formatDateTime(n.createdAt)]} /></p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {children}
-      </div>
+      {compact && checksBlock}
+      {compact && noticeBlock}
       <FutureNote />
 
       <StationDetail station={station} line={line} board={board} today={today} resources={station ? attached.byStation.get(station.id) ?? [] : []}
@@ -244,8 +289,9 @@ function TodoRow({ t, today, fresh, onOpen }: { t: BoardTask; today: string; fre
       <button type="button" className="todo-title link-button" onClick={onOpen}>{t.title}</button>
       <span className="todo-who small">
         {t.status === "needs_check" || !t.assignee ? <Missing kind="check" /> : null}
-        {t.assignee ? <span className="initial" title={t.assignee.name} aria-hidden="true">{initial(t.assignee.name)}</span> : null}
-        {t.assignee && <span className="sr-only">담당 {t.assignee.name}</span>}
+        {t.assignee ? <span className="initial" title={t.assignee.name} aria-hidden="true">{initial(t.assignee.name)}</span>
+          : t.assigneeAlias ? <span className="initial is-unlinked" title={`${t.assigneeAlias}(팀원과 연결 안 됨)`} aria-hidden="true">{initial(t.assigneeAlias)}</span> : null}
+        {t.assignee ? <span className="sr-only">담당 {t.assignee.name}</span> : t.assigneeAlias ? <span className="sr-only">담당 {t.assigneeAlias}, 팀원과 연결 안 됨</span> : null}
       </span>
     </li>
   );
@@ -261,8 +307,9 @@ function PeopleView({ board, today, onOpen }: { board: Board; today: string; onO
         {rows.map((r) => (
           <li key={r.userId ?? "none"} className="person">
             <p className="person-head">
-              <span className="initial" aria-hidden="true">{r.userId ? initial(r.name) : "?"}</span>
+              <span className={`initial ${r.unlinked ? "is-unlinked" : ""}`} aria-hidden="true">{r.userId || r.unlinked ? initial(r.name) : "?"}</span>
               <strong>{r.name}{r.isMe ? " (나)" : ""}</strong>
+              {r.unlinked && <span className="pill-unlinked">팀원과 연결 안 됨</span>}
               <span className="small muted"><Meta items={(["planned", "in_progress", "done", "needs_check"] as const).filter((k) => r.counts[k]).map((k) => `${STATUS_WORD[k]} ${r.counts[k]}`)} /></span>
             </p>
             {r.tasks.length === 0 ? <p className="small muted">맡은 일이 없어요.</p> : (
@@ -338,5 +385,18 @@ function FutureNote() {
       <summary>앞으로 추가될 기능</summary>
       <p className="field-help">&ldquo;(논의 중) 어디 계신가요?&rdquo; 실시간 알림은 단톡방 실시간 연동이 필요해 아직 제공하지 않아요. 지금은 대화 파일을 건넨 뒤 &ldquo;(논의 후) 의견을 주세요!&rdquo; 요청까지 지원해요.</p>
     </details>
+  );
+}
+
+// 반영 대기(P8): 승인 전 후보는 노선도·사람별에 넣지 않고 개수만 보여 준다. 확인 카드는 사이다 대화에 있다
+function PendingNote({ board, base }: { board: Board; base: string }) {
+  const n = board.pending ?? 0;
+  if (!n) return null;
+  return (
+    <p className="pending-note small" role="status">
+      <span>반영 대기 <b className="num">{n}</b>개</span>
+      <span className="muted">승인하기 전에는 팀 현황에 나오지 않아요.</span>
+      <Link className="link" href={`${base}/home?review=1`}>확인하기</Link>
+    </p>
   );
 }

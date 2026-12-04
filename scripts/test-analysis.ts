@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { callStructured, StructuredError, type ChatClient } from "../lib/ai/structured.ts";
-import { buildPrompt, ExtractionOutput, extractionJsonSchema, postProcess, type MessageInfo } from "../lib/analysis/extract.ts";
+import { SYSTEM_PROMPT, buildPrompt, ExtractionOutput, extractionJsonSchema, postProcess, type MessageInfo } from "../lib/analysis/extract.ts";
 import { packBatches, segmentMessages, type Msg } from "../lib/analysis/segments.ts";
+import { REGROUP_SYSTEM, RegroupOutput, buildRegroupPrompt, planRegroup, type RegroupItem } from "../lib/analysis/regroup.ts";
 import { parseKakaoExport } from "../lib/parser/kakao.ts";
 
 const tests: [string, () => void | Promise<void>][] = [];
@@ -104,6 +105,27 @@ t("호칭('하늘님')만 있는데 이름 전체('김하늘')를 붙이면 연�
   assert.equal(x.assigneeUserId, null);
   assert.match(String(x.assigneeNote), /호칭으로 추정/);
 });
+// 수행 조건(P8): 대화에 나온 조건만 남긴다(조건의 낱말이 근거 메시지에 하나도 없으면 비움)
+t("수행 조건: 근거 메시지에 있는 조건은 남기고(조사는 떼고 봄), 대화에 없는 숫자·조건은 비움", () => {
+  const out = ExtractionOutput.parse({ segments: [{ segmentId: "s1", topics: [], issues: [], decisions: [], undecided: [], changes: [],
+    tasks: [
+      { title: "설문 문항", assigneeName: "김하늘", dueText: null, dueDate: null, requirements: "초안으로", evidence: ["m5"] },
+      { title: "설문 문항 2", assigneeName: "김하늘", dueText: null, dueDate: null, requirements: "A4 10쪽 이상", evidence: ["m5"] },
+      { title: "설문 문항 3", assigneeName: "김하늘", dueText: null, dueDate: null, requirements: "설문 문항 20개", evidence: ["m5"] },
+    ] }] });
+  const r = postProcess(out, prepared, info, aliases).candidates.filter((c) => c.kind === "task");
+  assert.equal(r[0].content.requirements, "초안으로");
+  assert.equal(r[1].content.requirements, null);
+  assert.equal(r[2].content.requirements, null); // '20'이 대화에 없음(낱말 '설문'은 있어도)
+});
+t("수행 조건 변경 제안도 대화에 없는 조건이면 버림", () => {
+  const p = buildPrompt(segments, [{ id: "task-1", title: "설문 문항 초안", assigneeName: "김하늘", due: null }], []);
+  const out = ExtractionOutput.parse({ segments: [{ segmentId: "s1", topics: [], issues: [], decisions: [], undecided: [], tasks: [],
+    changes: [{ taskRef: "t1", field: "requirements", newValue: "A4 10쪽 이상", dueText: null, reason: "조건 추가", evidence: ["m5"] }] }] });
+  const r = postProcess(out, p, info, aliases);
+  assert.equal(r.candidates.length, 0);
+  assert.ok(r.dropped.some((d) => d.reason === "대화에 없는 수행 조건"));
+});
 t("호칭('민재님')으로 나온 담당자도 근거 확인됨", () => assert.equal(task("인터뷰 대상자 3명 섭외")?.assigneeName, "민재"));
 
 // 기존 업무가 있을 때
@@ -202,8 +224,90 @@ t("주제 키가 빠진 항목은 근거가 겹치거나 가장 가까운 주제
     tasks: [{ title: "가까운 쪽", assigneeName: null, dueText: null, dueDate: null, evidence: ["m7"] }], changes: [] }] });
   const info = new Map(seg.messages.map((m) => [m.id, { content: m.content, senderName: m.senderName, sentAt: m.sentAt }]));
   const { candidates } = postProcess(out, prep, info, new Map());
-  assert.equal(candidates.find((c) => c.kind === "issue")?.topicRef, "new:s1:k1");
-  assert.equal(candidates.find((c) => c.kind === "task")?.topicRef, "new:s1:k2");
+  assert.equal(candidates.find((c) => c.kind === "issue")?.topicRef, "new:k1");
+  assert.equal(candidates.find((c) => c.kind === "task")?.topicRef, "new:k2");
+});
+// ── 주제 묶기 강화(실제 데이터에서 모든 항목이 '주제 없이'로 뭉친 문제) ──
+const twoSegs = () => {
+  const mk = (sid: string, day: string, texts: string[]) => ({ id: sid, messages: texts.map((t, i) => ({ id: `${sid}-${i + 1}`, sentAt: `2026-11-${day}T20:0${i}:00+09:00`, senderName: "가", content: t, isSystem: false })) });
+  return [mk("s1", "20", ["설문 문항 정해요", "설문은 10개로"]), mk("s2", "25", ["설문 배포는 어디로?", "발표 준비 얘기해요", "발표자는 누구?"])];
+};
+const runTopics = (segs: ReturnType<typeof twoSegs>, raw: unknown, topics: { id: string; title: string }[] = []) => {
+  const prep = buildPrompt(segs, [], [], topics);
+  const info = new Map(segs.flatMap((s) => s.messages).map((m) => [m.id, { content: m.content, senderName: m.senderName, sentAt: m.sentAt }]));
+  return postProcess(ExtractionOutput.parse(raw), prep, info, new Map()).candidates;
+};
+const empty = { issues: [], decisions: [], undecided: [], tasks: [], changes: [] };
+t("주제 키는 요청 전체에서 하나: 두 묶음에 같은 k1을 쓰면 같은 주제", () => {
+  const c = runTopics(twoSegs(), { segments: [
+    { segmentId: "s1", ...empty, topics: [{ key: "k1", title: "설문조사", summary: "문항", evidence: ["m1"] }] },
+    { segmentId: "s2", ...empty, topics: [{ key: "k1", title: "설문조사", summary: "배포", evidence: ["m3"] }] },
+  ] });
+  assert.deepEqual([...new Set(c.filter((x) => x.kind === "topic").map((x) => x.topicRef))], ["new:k1"]);
+});
+t("키가 달라도 이름이 같은 주제는 하나로(중복 주제)", () => {
+  const c = runTopics(twoSegs(), { segments: [
+    { segmentId: "s1", ...empty, topics: [{ key: "k1", title: "설문 조사", summary: "문항", evidence: ["m1"] }] },
+    { segmentId: "s2", ...empty, topics: [{ key: "k7", title: "설문조사", summary: "배포", evidence: ["m3"] }] },
+  ] });
+  assert.equal(new Set(c.map((x) => x.topicRef)).size, 1);
+});
+t("기존 주제와 이름이 같으면 existingRef가 없어도 기존 주제에 이어 붙임", () => {
+  const c = runTopics(twoSegs(), { segments: [{ segmentId: "s2", ...empty, topics: [{ key: "k1", title: "발표 준비", summary: "발표자", evidence: ["m4"] }] }] }, [{ id: "P-old", title: "발표준비" }]);
+  assert.equal(c[0].topicRef, "existing:P-old");
+  assert.equal(c[0].content.existingTopicId, "P-old");
+});
+t("묶음에 주제가 없고 키도 빠지면 주제 이름 낱말로 보완(설문 → 설문조사)", () => {
+  const c = runTopics(twoSegs(), { segments: [
+    { segmentId: "s1", ...empty, topics: [{ key: "k1", title: "설문", summary: "문항", evidence: ["m1"] }, { key: "k2", title: "발표", summary: "발표", evidence: ["m2"] }] },
+    { segmentId: "s2", ...empty, topics: [], undecided: [{ content: "배포 채널", evidence: ["m3"] }, { content: "발표자 수", evidence: ["m5"] }] },
+  ] });
+  assert.equal(c.find((x) => x.content.content === "배포 채널")?.topicRef, "new:k1");
+  assert.equal(c.find((x) => x.content.content === "발표자 수")?.topicRef, "new:k2");
+});
+t("지시에 '주제 3~8개'·'모든 항목에 topicKey'·'대화에 없는 말 금지'가 들어 있음", () => {
+  for (const w of ["3~8개", "반드시 topicKey", "지어내지 마세요", "같은 key를 다시"]) assert.ok(SYSTEM_PROMPT.includes(w), w);
+});
+
+t("같은 쟁점이 issues·undecided로 겹치면 하나만(근거가 겹치고 같은 주제)", () => {
+  const c = runTopics(twoSegs(), { segments: [{ segmentId: "s2", ...empty, topics: [{ key: "k1", title: "설문", summary: "배포", evidence: ["m3"] }],
+    issues: [{ topicKey: "k1", summary: "배포 채널 의견 갈림", evidence: ["m3"] }], undecided: [{ topicKey: "k1", content: "배포 채널 미정", evidence: ["m3"] }, { topicKey: "k1", content: "발표자 미정", evidence: ["m5"] }] }] });
+  assert.equal(c.filter((x) => x.kind === "issue" || x.kind === "undecided").length, 2);
+});
+
+// ── [주제 다시 묶기] 계획(AI 응답 → 옮길 항목) ──
+const rItems: RegroupItem[] = [
+  { entity: "decision", id: "D1", text: "설문은 학과 단톡방에 올림", evidence: "설문 배포는 학과 단톡방으로", at: "2026-11-27T10:00:00Z", topicId: null },
+  { entity: "task", id: "T1", title: "", text: "설문 문항 초안", evidence: "문항은 제가 쓸게요", at: "2026-11-19T10:00:00Z", topicId: null } as RegroupItem,
+  { entity: "topic_note", id: "N1", text: "발표자를 몇 명으로 할지 이야기", evidence: "발표는 한 명이 할까요", at: "2026-11-27T11:00:00Z", topicId: "P-pres" },
+  { entity: "task", id: "T2", text: "회의록 공유", evidence: "회의록 올렸어요", at: "2026-11-21T10:00:00Z", topicId: null },
+];
+const rPrep = () => buildRegroupPrompt(rItems, [{ id: "P-pres", title: "발표 준비", locked: false }]);
+t("다시 묶기: 기존 주제 참조(p1)는 그 주제로, 이미 그 주제인 항목은 옮기지 않음", () => {
+  const prep = rPrep();
+  const plan = planRegroup(RegroupOutput.parse({ topics: [{ key: "p1", title: "발표 준비" }, { key: "k1", title: "설문" }, { key: "k2", title: "회의록" }],
+    assign: [{ item: "i1", topic: "k1" }, { item: "i2", topic: "k1" }, { item: "i3", topic: "p1" }, { item: "i4", topic: "k2" }] }), prep);
+  assert.equal(plan.moves.length, 3, "N1은 이미 발표 준비");
+  assert.deepEqual(plan.newTopics.map((x) => x.title), ["설문", "회의록"]);
+  assert.equal(plan.summary.loose, 0);
+});
+t("다시 묶기: 이름이 같은 새 주제·기존 주제와 같은 이름은 하나로(중복 주제)", () => {
+  const plan = planRegroup(RegroupOutput.parse({ topics: [{ key: "k1", title: "설문" }, { key: "k2", title: " 설문" }, { key: "k3", title: "발표준비" }],
+    assign: [{ item: "i1", topic: "k1" }, { item: "i2", topic: "k2" }, { item: "i3", topic: "k3" }, { item: "i4", topic: "k1" }] }), rPrep());
+  assert.equal(plan.newTopics.length, 1);
+  assert.ok(plan.moves.every((m) => !("existing" in m.to) || m.to.existing === "P-pres"));
+});
+t("다시 묶기: 대화에 없는 주제 이름은 첫 항목 글로 바꾸고, 빠뜨린 항목은 그대로 둠", () => {
+  const plan = planRegroup(RegroupOutput.parse({ topics: [{ key: "k1", title: "우주 여행" }], assign: [{ item: "i4", topic: "k1" }, { item: "i9", topic: "k1" }] }), rPrep());
+  assert.equal(plan.newTopics[0].title, "회의록 공유");
+  assert.equal(plan.newTopics[0].renamed, true);
+  assert.equal(plan.unassigned, 3);
+  assert.equal(plan.summary.loose, 2, "D1·T1은 주제 없이 남음(N1은 원래 주제)");
+});
+t("다시 묶기 지시: 3~8개·모든 항목·내용은 바꾸지 않음·지어내지 않음, 프롬프트에 실제 ID 없음", () => {
+  for (const w of ["3~8개", "빠짐없이", "바꾸지 마세요", "지어내지 마세요"]) assert.ok(REGROUP_SYSTEM.includes(w), w);
+  const u = rPrep().user;
+  assert.ok(!u.includes("D1") && !u.includes("P-pres") && u.includes("i1") && u.includes("p1"));
 });
 
 let pass = 0;

@@ -18,5 +18,5 @@ export const POST = handle(async (req: NextRequest, ctx: RouteContext<"/api/uplo
   await requireTeamMember(user, teamId);
   const p = await runAll(id, { maxBatches: 3 });
   const s = p.summary;
-  return ok(p, `주제 ${s.topics}개를 정리했어요. 해결 ${s.resolved}개, 확인 필요 ${s.checks}개예요.${p.failed ? ` 묶음 ${p.failed}개는 실패했어요.` : ""}${p.pending ? ` 남은 묶음 ${p.pending}개는 다시 눌러 정리해요.` : ""}`);
+  return ok(p, `주제 ${s.topics}개를 정리했어요. 반영 대기 ${s.pending}개를 확인해 주세요.${p.failed ? ` 묶음 ${p.failed}개는 실패했어요.` : ""}${p.pending ? ` 남은 묶음 ${p.pending}개는 다시 눌러 정리해요.` : ""}`);
 });

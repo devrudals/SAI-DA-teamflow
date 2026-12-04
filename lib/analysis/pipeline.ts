@@ -6,24 +6,25 @@ import { ApiError, notFound } from "@/lib/api/response";
 import { db } from "@/lib/db";
 import { getAiConfig } from "@/lib/env";
 import { analysisConsent } from "@/lib/uploads";
-import { insertLogs, setRow, type LogInput } from "@/lib/board/rows";
-import { decisionChangedNudges } from "@/lib/board/edit";
+import { insertLogs, type LogInput } from "@/lib/board/rows";
 import { createParticipationNudges } from "@/lib/reminders/service";
 import { indexTeamSegments } from "@/lib/rag";
 import { buildPrompt, ExtractionOutput, extractionJsonSchema, postProcess, SYSTEM_PROMPT, type MessageInfo } from "./extract";
 import { planApply, type MsgInfo, type Plan, type TaskState } from "./apply";
+import type { CompareTask } from "./compare";
 import { MAX_BATCH_CHARS, packBatches, segmentMessages, type Msg } from "./segments";
 
-// 파일 건네기 → 분석 → 자동 반영(설계 §5). 묶음별 요청 + 단계 조회:
+// 파일 건네기 → 분석 → 반영(설계 §5 + CLAUDE.md 3차 결정). 묶음별 요청 + 단계 조회:
 //   planUpload: 이 업로드의 새 메시지를 대화 묶음으로 나눠 upload_batches에 적는다(주제 묶기 단계)
-//   runNextBatch: 다음 묶음 하나를 AI로 정리하고, 형식 검증을 통과하면 바로 반영(정리 단계). 실패한 묶음은 이유와 함께 남긴다
+//   runNextBatch: 다음 묶음 하나를 AI로 정리하고, 형식 검증을 통과하면 주제·논의 흐름만 바로 반영하고
+//                 새 업무·결정·미결정은 반영 대기 후보(extractions), 기존 업무 변경·완료는 제안(proposals)으로 둔다. 실패한 묶음은 이유와 함께 남긴다
 //   retryFailed: 실패한 묶음만 다시 대기로
-//   progressOf: 지금 단계·묶음 수·요약(주제 N개, 해결 N개, 확인 필요 N개)
+//   progressOf: 지금 단계·묶음 수·요약(주제 N개, 반영 대기 N개, 확인 필요 N개)
 
 const MAX_OUTPUT_TOKENS = 6000;
 const MAX_BATCHES = 40;
 
-export type UploadSummary = { topics: number; resolved: number; checks: number; decisions: number; tasks: number };
+export type UploadSummary = { topics: number; pending: number; tasks: number; decisions: number; changes: number; checks: number };
 export type Progress = {
   uploadId: string;
   stage: string;
@@ -55,21 +56,20 @@ export async function progressOf(uploadId: string): Promise<Progress> {
            count(*) FILTER (WHERE status IN ('pending', 'running'))::int AS pending
     FROM upload_batches WHERE upload_id = ${uploadId}`;
   const failures = await sql`SELECT seq, error_reason FROM upload_batches WHERE upload_id = ${uploadId} AND status = 'failed' ORDER BY seq`;
+  // 반영 대기: 이 업로드에서 나온 후보(extractions.upload_id) + 이 업로드 메시지를 근거로 한 변경 제안(proposals에는 업로드 칸이 없어 근거로 찾음)
   const [s] = await sql`
+    WITH src AS (SELECT coalesce(reanalysis_of, id) AS id FROM uploads WHERE id = ${uploadId})
     SELECT
-      (SELECT count(DISTINCT topic_id) FROM (
-         SELECT topic_id FROM tasks WHERE upload_id = ${uploadId} AND reverted_at IS NULL AND topic_id IS NOT NULL
-         UNION ALL SELECT topic_id FROM decisions WHERE upload_id = ${uploadId} AND reverted_at IS NULL AND topic_id IS NOT NULL
-         UNION ALL SELECT topic_id FROM topic_notes WHERE upload_id = ${uploadId} AND reverted_at IS NULL AND topic_id IS NOT NULL) x)::int AS topics,
-      (SELECT count(*) FROM tasks WHERE reverted_at IS NULL AND status = 'done' AND (upload_id = ${uploadId}
-         OR id IN (SELECT entity_id FROM change_log WHERE upload_id = ${uploadId} AND entity = 'task' AND action = 'update' AND after->>'status' = 'done')))::int AS resolved,
-      (SELECT count(*) FROM clarifications WHERE upload_id = ${uploadId} AND status = 'open')::int AS checks,
-      (SELECT count(*) FROM decisions WHERE upload_id = ${uploadId} AND reverted_at IS NULL)::int AS decisions,
-      (SELECT count(*) FROM tasks WHERE upload_id = ${uploadId} AND reverted_at IS NULL)::int AS tasks`;
+      (SELECT count(DISTINCT topic_id) FROM topic_notes WHERE upload_id = ${uploadId} AND reverted_at IS NULL AND topic_id IS NOT NULL)::int AS topics,
+      (SELECT count(*) FROM extractions WHERE upload_id = ${uploadId} AND status = 'pending' AND kind = 'task')::int AS tasks,
+      (SELECT count(*) FROM extractions WHERE upload_id = ${uploadId} AND status = 'pending' AND kind IN ('decision', 'undecided', 'issue'))::int AS decisions,
+      (SELECT count(*) FROM proposals p WHERE p.status = 'pending' AND p.created_at >= ${u.created_at}
+         AND EXISTS (SELECT 1 FROM chat_messages m WHERE m.id = ANY(p.evidence_message_ids) AND m.upload_id = (SELECT id FROM src)))::int AS changes,
+      (SELECT count(*) FROM clarifications WHERE upload_id = ${uploadId} AND status = 'open')::int AS checks`;
   return {
     uploadId, stage: u.stage, total: c.total, ok: c.ok, failed: c.failed, pending: c.pending,
     failures: failures.map((f) => ({ seq: f.seq as number, reason: (f.error_reason as string) ?? "알 수 없는 오류" })),
-    summary: { topics: s.topics, resolved: s.resolved, checks: s.checks, decisions: s.decisions, tasks: s.tasks },
+    summary: { topics: s.topics, pending: s.tasks + s.decisions + s.changes, tasks: s.tasks, decisions: s.decisions, changes: s.changes, checks: s.checks },
     reverted: !!u.reverted_at,
   };
 }
@@ -86,9 +86,11 @@ export async function planUpload(uploadId: string): Promise<Progress> {
 
   await sql`UPDATE uploads SET stage = 'grouping' WHERE id = ${uploadId}`;
   // 이 업로드가 처음 가져온 메시지 중 아직 분석하지 않은 것(같은 메시지를 두 번 보내지 않도록 바로 표시)
+  // 다시 정리용 업로드(reanalysis_of)는 원래 업로드의 메시지를 다시 분석한다(A56)
+  const [ra] = await sql`SELECT coalesce(reanalysis_of, id) AS src FROM uploads WHERE id = ${uploadId}`;
   const rows = await sql`
     UPDATE chat_messages SET analyzed_at = now()
-    WHERE upload_id = ${uploadId} AND analyzed_at IS NULL
+    WHERE upload_id = ${ra.src as string} AND analyzed_at IS NULL
     RETURNING id, sent_at, sender_name, content, is_system`;
   const msgs: Msg[] = rows.map((r) => ({ id: r.id as string, sentAt: toSeoul(new Date(r.sent_at as string).toISOString()), senderName: r.sender_name as string, content: r.content as string, isSystem: r.is_system as boolean }));
   const { batches } = packBatches(segmentMessages(msgs), MAX_BATCH_CHARS, MAX_BATCHES);
@@ -122,30 +124,23 @@ function executePlan(plan: Plan, teamId: string, uploadId: string, batchId: stri
     INSERT INTO topic_notes (id, team_id, topic_id, content, evidence_message_ids, origin, upload_id)
     SELECT i, ${teamId}, p, c, string_to_array(e, ',')::uuid[], 'ai', ${uploadId}
     FROM unnest(${plan.notes.map((x) => x.id)}::uuid[], ${plan.notes.map((x) => x.topicId)}::uuid[], ${plan.notes.map((x) => x.content)}::text[], ${plan.notes.map((x) => x.evidence.join(","))}::text[]) AS x(i, p, c, e)`);
-  if (plan.decisions.length) q.push(sql`
-    INSERT INTO decisions (id, team_id, topic_id, content, kind, evidence_message_ids, origin, upload_id, supersedes_id)
-    SELECT i, ${teamId}, p, c, k, string_to_array(e, ',')::uuid[], 'ai', ${uploadId}, s
-    FROM unnest(${plan.decisions.map((x) => x.id)}::uuid[], ${plan.decisions.map((x) => x.topicId)}::uuid[], ${plan.decisions.map((x) => x.content)}::text[],
-                ${plan.decisions.map((x) => x.kind)}::text[], ${plan.decisions.map((x) => x.evidence.join(","))}::text[], ${plan.decisions.map((x) => x.supersedesId)}::uuid[]) AS x(i, p, c, k, e, s)`);
-  if (plan.tasks.length) q.push(sql`
-    INSERT INTO tasks (id, team_id, topic_id, title, assignee_user_id, assigned_by, assigned_via, due, due_computed, status, evidence_message_ids, done_evidence_message_ids, origin, upload_id)
-    SELECT i, ${teamId}, p, t, a, b, v, d, dc, s, string_to_array(e, ',')::uuid[], coalesce(string_to_array(nullif(de, ''), ',')::uuid[], '{}'), 'ai', ${uploadId}
-    FROM unnest(${plan.tasks.map((x) => x.id)}::uuid[], ${plan.tasks.map((x) => x.topicId)}::uuid[], ${plan.tasks.map((x) => x.title.slice(0, 100))}::text[],
-                ${plan.tasks.map((x) => x.assigneeUserId)}::uuid[], ${plan.tasks.map((x) => x.assignedBy)}::uuid[], ${plan.tasks.map((x) => x.assignedVia)}::text[],
-                ${plan.tasks.map((x) => x.due)}::date[], ${plan.tasks.map((x) => x.dueComputed)}::boolean[], ${plan.tasks.map((x) => x.status)}::text[],
-                ${plan.tasks.map((x) => x.evidence.join(","))}::text[], ${plan.tasks.map((x) => x.doneEvidence.join(","))}::text[]) AS x(i, p, t, a, b, v, d, dc, s, e, de)`);
-  for (const u of plan.taskUpdates) { const s = setRow(sql, "task", u.id, u.set); if (s) q.push(s); }
+  // 반영 대기 후보(사람이 승인해야 팀 현황에 나옴)
+  if (plan.extractions.length) q.push(sql`
+    INSERT INTO extractions (id, team_id, upload_id, kind, content, evidence_message_ids)
+    SELECT i, ${teamId}, ${uploadId}, k, c::jsonb, string_to_array(e, ',')::uuid[]
+    FROM unnest(${plan.extractions.map((x) => x.id)}::uuid[], ${plan.extractions.map((x) => x.kind)}::text[], ${plan.extractions.map((x) => JSON.stringify(x.content))}::text[],
+                ${plan.extractions.map((x) => x.evidence.join(","))}::text[]) AS x(i, k, c, e)`);
+  // 기존 업무 변경·완료 제안
+  if (plan.proposals.length) q.push(sql`
+    INSERT INTO proposals (id, team_id, task_id, before, after, reason, evidence_message_ids)
+    SELECT i, ${teamId}, t, b::jsonb, a::jsonb, r, coalesce(string_to_array(nullif(e, ''), ',')::uuid[], '{}')
+    FROM unnest(${plan.proposals.map((x) => x.id)}::uuid[], ${plan.proposals.map((x) => x.taskId)}::uuid[], ${plan.proposals.map((x) => JSON.stringify(x.before))}::text[],
+                ${plan.proposals.map((x) => JSON.stringify(x.after))}::text[], ${plan.proposals.map((x) => x.reason)}::text[], ${plan.proposals.map((x) => x.evidence.join(","))}::text[]) AS x(i, t, b, a, r, e)`);
   if (plan.clarifications.length) q.push(sql`
     INSERT INTO clarifications (id, team_id, upload_id, task_id, field, reason, ask_in_chat, options)
     SELECT i, ${teamId}, ${uploadId}, t, f, r, a, o::jsonb
     FROM unnest(${plan.clarifications.map((x) => x.id)}::uuid[], ${plan.clarifications.map((x) => x.taskId)}::uuid[], ${plan.clarifications.map((x) => x.field)}::text[],
                 ${plan.clarifications.map((x) => x.reason)}::text[], ${plan.clarifications.map((x) => x.askInChat)}::boolean[], ${plan.clarifications.map((x) => JSON.stringify(x.options))}::text[]) AS x(i, t, f, r, a, o)`);
-  for (const n of plan.nudges) q.push(sql`
-    INSERT INTO nudges (team_id, recipient_user_id, kind, topic, body, link_path, related_task_id, nudge_key)
-    VALUES (${teamId}, ${n.recipient}, ${n.kind}, ${n.topic}, ${n.body}, '/team', ${n.taskId}, ${n.key})
-    ON CONFLICT DO NOTHING`);
-  // 바뀐 결정(설계 §6.7): 팀원 모두에게 개인 요청 decision_changed(본인만 봄, 같은 결정은 한 번만)
-  for (const d of plan.decisions) if (d.supersedesId && d.kind === "decided") q.push(decisionChangedNudges(teamId, d.id, d.content, null));
   const logs: LogInput[] = plan.log.map((l) => ({ teamId, entity: l.entity, entityId: l.entityId, action: l.action, before: l.before, after: l.after, actor: null, uploadId }));
   const lq = insertLogs(sql, logs);
   if (lq) q.push(lq);
@@ -194,12 +189,16 @@ export async function runNextBatch(uploadId: string, opts: { client?: ChatClient
     const segs = segmentMessages(msgs);
 
     const taskRows = await sql`
-      SELECT t.id, t.title, to_char(t.due, 'YYYY-MM-DD') AS due, t.status, t.assignee_user_id,
+      SELECT t.id, t.title, to_char(t.due, 'YYYY-MM-DD') AS due, t.status, t.assignee_user_id, t.requirements, t.description,
              (SELECT tm.aliases[1] FROM team_members tm WHERE tm.team_id = t.team_id AND tm.user_id = t.assignee_user_id) AS alias, u.nickname
       FROM tasks t LEFT JOIN users u ON u.id = t.assignee_user_id
-      WHERE t.team_id = ${teamId} AND t.reverted_at IS NULL AND t.status <> 'done' ORDER BY t.created_at DESC LIMIT 40`;
-    const tasks = taskRows.map((r) => ({ id: r.id as string, title: r.title as string, assigneeName: (r.alias ?? r.nickname ?? null) as string | null, due: (r.due as string | null) ?? null }));
-    const existingTasks = new Map<string, TaskState>(taskRows.map((r) => [r.id as string, { id: r.id as string, title: r.title as string, assigneeUserId: (r.assignee_user_id as string | null) ?? null, due: (r.due as string | null) ?? null, status: r.status as string }]));
+      WHERE t.team_id = ${teamId} AND t.reverted_at IS NULL ORDER BY (t.status = 'done'), t.created_at DESC LIMIT 80`;
+    const open = taskRows.filter((r) => r.status !== "done").slice(0, 40);
+    const tasks = open.map((r) => ({ id: r.id as string, title: r.title as string, assigneeName: (r.alias ?? r.nickname ?? null) as string | null, due: (r.due as string | null) ?? null }));
+    const existingTasks = new Map<string, TaskState>(open.map((r) => [r.id as string, { id: r.id as string, title: r.title as string, assigneeUserId: (r.assignee_user_id as string | null) ?? null, due: (r.due as string | null) ?? null, status: r.status as string, requirements: (r.requirements as string | null) ?? null }]));
+    // 새 업무 후보와 비교할 업무(끝난 업무도 포함 — 끝난 일을 새 업무로 다시 만들지 않게)
+    const compareTasks: CompareTask[] = taskRows.map((r) => ({ id: r.id as string, title: r.title as string, description: (r.description as string | null) ?? null, requirements: (r.requirements as string | null) ?? null,
+      assigneeId: (r.assignee_user_id as string | null) ?? null, assigneeName: (r.alias ?? r.nickname ?? null) as string | null, due: (r.due as string | null) ?? null, status: r.status as string }));
     const decisions = (await sql`SELECT id, content, kind FROM decisions WHERE team_id = ${teamId} AND reverted_at IS NULL ORDER BY created_at DESC LIMIT 30`)
       .map((r) => ({ id: r.id as string, content: r.content as string, kind: r.kind as "decided" | "undecided" }));
     const topics = (await sql`SELECT id, title FROM topics WHERE team_id = ${teamId} AND reverted_at IS NULL AND merged_into IS NULL ORDER BY created_at DESC LIMIT 30`)
@@ -224,7 +223,7 @@ export async function runNextBatch(uploadId: string, opts: { client?: ChatClient
       return { ...(await progressOf(uploadId)), ran: b.seq as number };
     }
     const { candidates } = postProcess(out, prepared, info, aliasToMember);
-    const plan = planApply(candidates, { teamId, uploadId, messages: msgInfo, existingTasks, askedSoFar: asked, newId: randomUUID });
+    const plan = planApply(candidates, { teamId, uploadId, messages: msgInfo, existingTasks, compareTasks, askedSoFar: asked, newId: randomUUID });
     await executePlan(plan, teamId, uploadId, b.id as string);
   } catch (e) {
     await fail("internal", e instanceof ApiError ? e.message : "정리한 내용을 저장하지 못했어요.");

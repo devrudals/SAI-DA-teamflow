@@ -1,6 +1,7 @@
 "use client";
 
-// 사이다에게 파일 건네기(설계 §5): 끌어놓기·첨부 → 읽기 → 중복 거르기 → 민감 정보 가리기 → 주제 묶기 → 정리(묶음마다 자동 반영).
+// 사이다에게 파일 건네기(설계 §5): 끌어놓기·첨부 → 읽기 → 중복 거르기 → 민감 정보 가리기 → 주제 묶기 → 정리(주제·논의 흐름만 바로 반영,
+// 업무·결정·담당·마감·완료는 반영 대기 후보 → 대화 안 확인 카드에서 승인, CLAUDE.md 3차 결정).
 // 진행 표시는 실제 처리 결과만 보여 준다(가짜 진행률 없음). 처음 세 단계는 서버의 한 요청에서 끝나므로 응답이 오면 숫자와 함께 '완료'가 된다.
 // 실패한 묶음은 이유와 함께 [다시 시도]. 동의가 덜 됐으면 정리하지 않고 그 자리에서 안내한다.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,7 +10,7 @@ import { Meta } from "@/components/ui";
 import { api, json } from "@/lib/client/teams";
 import type { BoardMember } from "@/lib/model/board";
 
-type Summary = { topics: number; resolved: number; checks: number; decisions: number; tasks: number };
+type Summary = { topics: number; pending: number; tasks: number; decisions: number; changes: number; checks: number };
 type Progress = { uploadId: string; stage: string; total: number; ok: number; failed: number; pending: number; failures: { seq: number; reason: string }[]; summary: Summary; ran?: number | null };
 type Uploaded = { uploadId: string; format: string; totalLines: number; newMessages: number; duplicates: number; masked: number; chatNames: { name: string; memberId: string | null }[]; analysisAllowed: boolean; consent: { total: number; consented: number } };
 type Phase = "reading" | "names" | "consent" | "grouping" | "organizing" | "done" | "failed" | "rejected";
@@ -37,6 +38,20 @@ export function GiveFlow({ teamId, file, members, iConsented, onBusy, onFailed, 
   const [names, setNames] = useState<Record<string, string>>({});
   const [consent, setConsent] = useState<{ total: number; consented: number } | null>(null);
   const started = useRef(false);
+  const [dupOf, setDupOf] = useState<string | null>(null);
+  const [reusing, setReusing] = useState(false); // 다시 정리: 파일은 다시 읽지 않고 저장된 메시지를 씀 // 이미 건넨 파일이면 [이 대화 다시 정리하기]
+
+  // 이미 건넨 파일을 새 규칙으로 다시 정리(A56): 예전 AI 정리를 숨기고 같은 메시지를 다시 분석(한 번에 되돌리기 가능)
+  async function reanalyze() {
+    if (!dupOf) return;
+    setError("");
+    const r = await api<{ uploadId: string }>(`/api/teams/${teamId}/reanalyze`, json("POST", { uploadId: dupOf }));
+    if (!r.body.data) { setError(r.body.message); return; }
+    setDupOf(null);
+    setReusing(true);
+    await onBoardChanged();
+    await organize(r.body.data.uploadId);
+  }
 
   useEffect(() => { onBusy(["reading", "grouping", "organizing"].includes(phase)); onFailed(phase === "failed"); }, [phase, onBusy, onFailed]);
 
@@ -69,7 +84,13 @@ export function GiveFlow({ teamId, file, members, iConsented, onBusy, onFailed, 
       const f = new FormData();
       f.append("file", file);
       const r = await api<Uploaded>(`/api/teams/${teamId}/uploads`, { method: "POST", body: f });
-      if (!r.body.data || r.http >= 400 || !r.body.data.uploadId) { setError(r.body.message); setPhase("rejected"); return; }
+      if (!r.body.data || r.http >= 400 || !r.body.data.uploadId) {
+        setError(r.body.message);
+        const dup = (r.body.data as unknown as { duplicateFile?: { uploadId: string; reverted: boolean } } | null)?.duplicateFile;
+        if (dup && !dup.reverted) setDupOf(dup.uploadId);
+        setPhase("rejected");
+        return;
+      }
       const u = r.body.data;
       setUp(u);
       await onBoardChanged();
@@ -104,12 +125,12 @@ export function GiveFlow({ teamId, file, members, iConsented, onBusy, onFailed, 
     await organize(up.uploadId);
   }
 
-  const readDone = !!up;
+  const readDone = !!up || reusing;
   const st = (s: StepState, label: string, detail?: React.ReactNode) => ({ s, label, detail });
   const steps = [
-    st(readDone ? "ok" : phase === "rejected" ? "fail" : "run", "읽기", up && <Meta items={[FORMAT[up.format] ?? up.format, `${up.totalLines}줄`]} />),
-    st(readDone ? "ok" : phase === "rejected" ? "wait" : "run", "중복 거르기", up && <Meta items={[`새 메시지 ${up.newMessages}개`, `중복 ${up.duplicates}개`]} />),
-    st(readDone ? "ok" : phase === "rejected" ? "wait" : "run", "민감 정보 가리기", up && `가린 정보 ${up.masked}개`),
+    st(readDone ? "ok" : phase === "rejected" ? "fail" : "run", "읽기", up ? <Meta items={[FORMAT[up.format] ?? up.format, `${up.totalLines}줄`]} /> : reusing && "이미 저장된 메시지로 다시 정리"),
+    st(readDone ? "ok" : phase === "rejected" ? "wait" : "run", "중복 거르기", up ? <Meta items={[`새 메시지 ${up.newMessages}개`, `중복 ${up.duplicates}개`]} /> : reusing && "처음 건넬 때 거름"),
+    st(readDone ? "ok" : phase === "rejected" ? "wait" : "run", "민감 정보 가리기", up ? `가린 정보 ${up.masked}개` : reusing && "처음 건넬 때 가림"),
     st(prog ? "ok" : phase === "grouping" ? "run" : "wait", "주제 묶기", prog && `대화 묶음 ${prog.total}개`),
     st(phase === "done" ? "ok" : phase === "failed" ? "fail" : phase === "organizing" ? "run" : "wait", "정리", prog && (prog.total ? `${prog.ok}/${prog.total}` : "새로 정리할 대화 없음")),
   ];
@@ -129,6 +150,12 @@ export function GiveFlow({ teamId, file, members, iConsented, onBusy, onFailed, 
       </ol>
 
       {phase === "rejected" && <p className="give-msg is-warn" role="alert">{error}</p>}
+      {phase === "rejected" && dupOf && (
+        <div className="give-ask">
+          <p className="small">예전 규칙으로 정리된 대화라면 새 규칙으로 다시 정리할 수 있어요. 예전 AI 정리는 숨기고(사람이 고친 것은 그대로), 한 번에 되돌릴 수 있어요.</p>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={reanalyze}>이 대화 다시 정리하기</button>
+        </div>
+      )}
 
       {phase === "names" && up && (
         <div className="give-ask">
@@ -164,7 +191,7 @@ export function GiveFlow({ teamId, file, members, iConsented, onBusy, onFailed, 
       {phase === "failed" && (
         <div className="give-ask">
           <p className="give-msg is-warn" role="alert">정리하지 못한 묶음이 있어요. {error}</p>
-          <p className="small muted">정리된 묶음은 이미 반영됐어요. 실패한 묶음만 다시 정리해요.</p>
+          <p className="small muted">정리된 묶음은 이미 저장됐어요. 실패한 묶음만 다시 정리해요.</p>
           <button type="button" className="btn btn-primary btn-sm" onClick={retry}>다시 시도</button>
         </div>
       )}

@@ -58,7 +58,7 @@ export function buildMetro(board: Pick<Board, "topics" | "tasks" | "decisions">,
       id: `n:${n.id}`, kind: "discussion", at: n.at, day: seoulDay(n.at), label: n.content, ref: p.notes?.length ? { entity: "topic_note", id: n.id } : { entity: "topic", id: p.id }, evidence: n.evidence, prov: p,
     }));
     const stations = [...notes, ...decisions.map(decisionStation), ...tasks.map(taskStation)];
-    lines.push({ key: p.id, topicId: p.id, title: p.title, resolved: topicResolved(p.id, tasks, decisions), stations });
+    if (stations.length) lines.push({ key: p.id, topicId: p.id, title: p.title, resolved: topicResolved(p.id, tasks, decisions), stations }); // 빈 주제 줄은 그리지 않음
   }
   const loose = byTopic(null);
   if (loose.tasks.length || loose.decisions.length) {

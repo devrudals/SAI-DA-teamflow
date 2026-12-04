@@ -15,6 +15,7 @@ export type Provenance = {
   uploadId: string | null; // 어느 파일 분석에서 나왔는지(사람이 직접 만든 것은 null)
   editedBy: PersonRef | null;
   editedAt: string | null;
+  approvedBy?: PersonRef | null; // P8: AI 후보를 사람이 확인해 반영했으면 그 사람(그때는 'AI 정리' 표시를 붙이지 않음)
 };
 
 // 주제 한 장 = 논의 → 쟁점(미결정) → 결정 → 다음 할 일
@@ -33,12 +34,14 @@ export type BoardTask = Provenance & {
   topicId: string | null;
   title: string;
   assignee: PersonRef | null; // null = 담당자 확인 필요
+  assigneeAlias?: string | null; // 담당으로 나온 대화 속 이름(아직 팀원과 연결 안 됨). 사람이 연결하면 담당자가 채워짐
   assignedBy: PersonRef | null; // 대화 밖에서 사람이 담당을 정했을 때 누가 정했는지
   due: string | null; // YYYY-MM-DD
   dueComputed: boolean; // "다음 주까지" 같은 상대 날짜를 계산한 값
   status: TaskStatus;
   evidence: EvidenceMsg[];
   doneEvidence: EvidenceMsg[]; // '해결됨'의 근거(담당자 본인의 완료 표현 또는 결과물 공유)
+  requirements?: string | null; // 수행 조건(P8, 대화에 나온 것을 승인해 반영)
   createdAt: string;
 };
 
@@ -110,11 +113,15 @@ export type Board = {
   changed?: string[];
   acks?: Record<string, DecisionAck>; // 바뀐 결정(supersedesId 있음)만
   resources?: Resource[];
+  unlinkedNames?: string[]; // 대화에 나왔지만 팀원과 연결 안 된 이름(메시지 수는 넣지 않음)
+  runs?: { id: string; kind: "regroup" | "reanalyze"; createdAt: string; summary: Record<string, number> }[]; // 되돌릴 수 있는 최근 정리 실행
+  uploads?: { id: string; createdAt: string; format: string; messages: number }[]; // 다시 정리할 수 있는 업로드(되돌리지 않은 것)
+  pending?: number; // 반영 대기(승인 전 후보·변경 제안) 개수. 승인 전 후보 자체는 현황에 넣지 않는다
 };
 
 // ── 계산 함수(저장하지 않고 매번 계산) ──
 
-export const isAiSummary = (p: Provenance) => p.origin === "ai" && p.editedBy === null;
+export const isAiSummary = (p: Provenance) => p.origin === "ai" && p.editedBy === null && !p.approvedBy;
 
 export function daysUntil(due: string, today: string) {
   return Math.round((Date.parse(`${due}T00:00:00+09:00`) - Date.parse(`${today}T00:00:00+09:00`)) / 86_400_000);

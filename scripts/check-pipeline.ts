@@ -1,5 +1,6 @@
-// 리디자인 v2 P3 통합 점검(실제 AI 호출 없음, 저장해 둔 예시 응답 tests/fixtures/ai/extraction-v2-mac-a.json):
-// 업로드(가리기·HMAC·파일 중복) → 동의 확인 → 주제 묶기 → 묶음 정리(자동 반영) → 확인 필요 답하기(권한) → 항목 되돌리기 → 파일 되돌리기(사람이 고친 것은 건너뜀)
+// 리디자인 v2 P3 통합 점검(실제 AI 호출 없음, 저장해 둔 예시 응답 tests/fixtures/ai/extraction-v2-mac-a.json). B안 통합 P8부터 반영 규칙이 바뀜:
+// 업로드(가리기·HMAC·파일 중복) → 동의 확인 → 주제 묶기 → 묶음 정리(주제·논의 흐름만 바로, 업무·결정은 반영 대기) → 팀장 승인 → 확인 필요 답하기(권한)
+// → 항목 되돌리기 → 파일 되돌리기(AI가 바로 반영한 주제·논의만, 사람이 승인한 것은 그대로)
 // → 실패한 묶음 다시 시도, 회의록(MD) 업로드, 브리핑. 사용법: npm run dev 를 켠 뒤 `npm run check:pipeline`. 테스트 데이터는 끝나면 ID로 지운다.
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
@@ -54,33 +55,39 @@ try {
   const retry = await api("POST", `/api/uploads/${uploadId}/retry`, cookie(L));
   check("다시 시도 → 실패 0, 대기 1", retry.body.data?.failed === 0 && retry.body.data?.pending === 1);
 
-  // 4) 예시 응답으로 정리 → 자동 반영
+  // 4) 예시 응답으로 정리 → 주제·논의 흐름만 바로 반영, 업무·결정은 반영 대기(P8)
   const ok = await api("POST", "/api/dev/batch", cookie(L), { uploadId, response: fixture });
-  const s = ok.body.data?.summary as { topics: number; resolved: number; checks: number; decisions: number; tasks: number };
-  check("정리 → 단계 done, 결정·쟁점 3·업무 5 반영", ok.body.data?.stage === "done" && s?.tasks === 5 && s?.decisions === 3, JSON.stringify(s));
+  const s = ok.body.data?.summary as { topics: number; pending: number; checks: number; decisions: number; tasks: number };
+  check("정리 → 단계 done, 반영 대기 업무 5·결정/쟁점 3", ok.body.data?.stage === "done" && s?.tasks === 5 && s?.decisions === 3 && s.pending === 8, JSON.stringify(s));
   const [{ topics }] = await sql`SELECT count(*)::int AS topics FROM topics WHERE team_id = ${T}`;
   check("새 주제 2개(서비스 이름·설문 준비)", topics === 2, `${topics}`);
-  const tasks = await sql`SELECT title, status, assignee_user_id, assigned_by, assigned_via, origin, topic_id FROM tasks WHERE team_id = ${T}`;
-  const by = (t: string) => tasks.find((x) => x.title === t)!;
-  check("'설문 문항 초안': 담당 하늘(본인 발언 → self), AI 정리, 주제 연결", by("설문 문항 초안").assignee_user_id === L && by("설문 문항 초안").assigned_via === "self" && by("설문 문항 초안").origin === "ai" && !!by("설문 문항 초안").topic_id);
-  check("'흐름 파트': 호칭(하늘님)뿐이라 담당 미정 → 확인 필요", by("흐름 파트").assignee_user_id === null && by("흐름 파트").status === "needs_check");
-  check("'설문 초안 공유': 완료 근거가 애매 → 해결 아님(확인 필요)", by("설문 초안 공유").status === "needs_check");
-  const clar = await sql`SELECT id, task_id, field, reason, ask_in_chat FROM clarifications WHERE team_id = ${T} ORDER BY created_at`;
-  check("확인 필요 생김(담당·마감·완료), 대화 질문 5개 이하", clar.length >= 4 && clar.filter((c) => c.ask_in_chat).length <= 5 && clar.some((c) => c.reason === "vague_done"), clar.map((c) => `${c.field}/${c.reason}`).join(","));
+  const [{ t0 }] = await sql`SELECT (SELECT count(*) FROM tasks WHERE team_id = ${T}) + (SELECT count(*) FROM decisions WHERE team_id = ${T}) AS t0`;
+  check("승인 전에는 업무·결정 0개", Number(t0) === 0);
+  const exs = await sql`SELECT id, kind, content FROM extractions WHERE team_id = ${T} AND status = 'pending' ORDER BY created_at`;
+  const ex = (t: string) => exs.find((x) => (x.content as { title?: string }).title === t)!.content as Record<string, unknown>;
+  check("'설문 문항 초안' 후보: 담당 하늘(본인 발언 → self), 주제 연결", ex("설문 문항 초안").assigneeUserId === L && ex("설문 문항 초안").assignedVia === "self" && !!ex("설문 문항 초안").topicId);
+  check("'흐름 파트' 후보: 호칭(하늘님)뿐이라 담당 미정", ex("흐름 파트").assigneeUserId === null);
+  check("'설문 초안 공유' 후보: 완료 근거가 애매 → 완료 아님(끝났는지 확인 필요 표시)", ex("설문 초안 공유").status !== "done" && ex("설문 초안 공유").doneVague === true);
   const [{ logs }] = await sql`SELECT count(*)::int AS logs FROM change_log WHERE upload_id = ${uploadId} AND actor_user_id IS NULL`;
-  check("자동 반영이 모두 change_log에(AI)", logs >= 10, `${logs}`);
+  const [{ aiTask }] = await sql`SELECT count(*)::int AS "aiTask" FROM change_log WHERE upload_id = ${uploadId} AND actor_user_id IS NULL AND entity IN ('task', 'decision')`;
+  check("바로 반영한 주제·논의만 change_log에(AI), 업무·결정은 없음", logs >= 4 && aiTask === 0, `${logs}/${aiTask}`);
   const masked = await api("GET", `/api/uploads/${uploadId}`, cookie(L));
   check("업로드 진행 조회: 단계·요약", (masked.body.data?.progress as { stage: string })?.stage === "done");
 
-  // 5) 팀 현황에 반영: 주제·확인 필요·AI 정리
+  // 5) 팀장이 모두 반영 → 빈칸은 확인 필요, 팀 현황에 '승인한 사람' 표시
+  for (const e of exs) await api("POST", `/api/extractions/${e.id}/decide`, cookie(L), { decision: "approve" });
+  const tasks = await sql`SELECT id, title, status, assignee_user_id FROM tasks WHERE team_id = ${T}`;
+  const by = (t: string) => tasks.find((x) => x.title === t)!;
+  check("반영 후 업무 5개, 담당 없는 '흐름 파트'는 확인 필요 상태", tasks.length === 5 && by("흐름 파트").status === "needs_check" && by("설문 초안 공유").status !== "done");
+  const clar = await sql`SELECT id, task_id, field, reason, ask_in_chat FROM clarifications WHERE team_id = ${T} ORDER BY created_at`;
+  check("확인 필요 생김(담당·마감), 대화 질문 5개 이하", clar.length >= 3 && clar.filter((c) => c.ask_in_chat).length <= 5, clar.map((c) => `${c.field}/${c.reason}`).join(","));
   const board = await api("GET", `/api/teams/${T}/board`, cookie(M));
-  const bd = board.body.data as { topics: { title: string }[]; clarifications: unknown[]; tasks: { origin: string; editedBy: unknown }[] };
-  check("팀 현황: 주제 2, 확인 필요 목록, AI 정리 표시", bd.topics.length === 2 && bd.clarifications.length === clar.length && bd.tasks.every((t) => t.origin === "ai" && t.editedBy === null));
+  const bd = board.body.data as { topics: { title: string }[]; clarifications: unknown[]; tasks: { origin: string; editedBy: unknown; approvedBy?: { userId: string } | null }[]; pending: number };
+  check("팀 현황: 주제 2, 확인 필요 목록, 승인한 사람 표시, 반영 대기 0", bd.topics.length === 2 && bd.clarifications.length === clar.length && bd.tasks.every((t) => t.approvedBy?.userId === L) && bd.pending === 0);
 
   // 6) 확인 필요 답하기 권한: 외부인 403, 아무 관계 없는 팀원 403(본인 자원은 가능), 올린 사람 가능
-  const qAssignee = clar.find((c) => c.field === "assignee" && tasks.find((t) => t.title === "흐름 파트"))!;
   const flowTask = await sql`SELECT id FROM tasks WHERE team_id = ${T} AND title = '흐름 파트'`;
-  const qFlow = clar.find((c) => c.task_id === flowTask[0].id && c.field === "assignee") ?? qAssignee;
+  const qFlow = clar.find((c) => c.task_id === flowTask[0].id && c.field === "assignee")!;
   check("외부인 답 → 403", (await api("POST", `/api/clarifications/${qFlow.id}/answer`, cookie(O), { assigneeUserId: L })).http === 403);
   check("관계없는 팀원이 남을 담당으로 → 403", (await api("POST", `/api/clarifications/${qFlow.id}/answer`, cookie(M), { assigneeUserId: L })).http === 403);
   const ans = await api("POST", `/api/clarifications/${qFlow.id}/answer`, cookie(L), { assigneeUserId: M });
@@ -101,15 +108,15 @@ try {
   check("되돌리기를 다시 되돌리면 다시 보임", d2.reverted_at === null);
   check("외부인 되돌리기 → 403", (await api("POST", `/api/teams/${T}/revert`, cookie(O), { entity: "decision", id: dec.id })).http === 403);
 
-  // 8) 파일 되돌리기: 사람이 고친 '흐름 파트'는 건너뛰고 개수를 알림, 나머지는 숨김, 전부 한 번에
+  // 8) 파일 되돌리기: AI가 바로 반영한 주제·논의만 숨기고, 사람이 승인한 업무·결정과 그 확인 필요는 그대로
   const rv = await api("POST", `/api/uploads/${uploadId}/revert`, cookie(M));
   const rr = rv.body.data as { reverted: number; skipped: number };
-  check("파일 되돌리기 → 사람이 고친 항목 건너뜀(개수 보고)", rv.http === 200 && rr.skipped >= 2 && rr.reverted > 5, `${rv.body.message} ${JSON.stringify(rr)}`);
-  const [kept] = await sql`SELECT reverted_at FROM tasks WHERE id = ${flowTask[0].id}`;
+  check("파일 되돌리기 → 주제·논의 4개 숨김", rv.http === 200 && rr.reverted === 4, `${rv.body.message} ${JSON.stringify(rr)}`);
   const [{ left }] = await sql`SELECT count(*)::int AS left FROM tasks WHERE team_id = ${T} AND reverted_at IS NULL`;
-  check("사람이 고친 업무는 남고 나머지 업무는 숨김", kept.reverted_at === null && left === 1, `${left}`);
+  const [{ tl }] = await sql`SELECT count(*)::int AS tl FROM topics WHERE team_id = ${T} AND reverted_at IS NULL`;
+  check("사람이 승인한 업무 5개는 남고 주제는 숨김", left === 5 && tl === 0, `${left}/${tl}`);
   const [{ open }] = await sql`SELECT count(*)::int AS open FROM clarifications WHERE upload_id = ${uploadId} AND status = 'open'`;
-  check("그 파일의 열린 확인 필요는 닫힘", open === 0);
+  check("승인하며 생긴 확인 필요는 남음(업무가 남으므로)", open === clar.length - 1, `${open}`);
   check("이미 되돌린 파일 다시 → 409", (await api("POST", `/api/uploads/${uploadId}/revert`, cookie(L))).http === 409);
   const again = await api("POST", `/api/teams/${T}/uploads`, cookie(L), form("a.csv", fx("kakao-mac-a.csv")));
   check("되돌린 파일을 다시 건네면 409 + '되돌렸어요' 안내", again.http === 409 && again.body.message.includes("되돌렸어요"));

@@ -107,7 +107,7 @@ export function initial(name: string | null | undefined): string {
 }
 
 // ── 사람별 보기(§6.5): 맡은 일과 상태만. 대화량·접속 기록·점수·순위 없음(팀 참여 순서 그대로) ──
-export type PersonRow = { userId: string | null; name: string; isMe: boolean; counts: Record<TaskStatus, number>; tasks: BoardTask[] };
+export type PersonRow = { userId: string | null; name: string; isMe: boolean; counts: Record<TaskStatus, number>; tasks: BoardTask[]; unlinked?: boolean };
 const STATUS_ORDER: TaskStatus[] = ["needs_check", "in_progress", "planned", "done"];
 export function peopleView(board: Pick<Board, "members" | "tasks">): PersonRow[] {
   const empty = (): Record<TaskStatus, number> => ({ planned: 0, in_progress: 0, done: 0, needs_check: 0 });
@@ -118,7 +118,15 @@ export function peopleView(board: Pick<Board, "members" | "tasks">): PersonRow[]
     for (const t of tasks) counts[t.status]++;
     return { userId: m.userId, name: m.name ?? "닉네임 없음", isMe: m.isMe, counts, tasks: sortTasks(tasks) };
   });
-  const none = board.tasks.filter((t) => !t.assignee || !board.members.some((m) => m.userId === t.assignee!.userId));
+  const noOwner = board.tasks.filter((t) => !t.assignee || !board.members.some((m) => m.userId === t.assignee!.userId));
+  // 대화에 담당으로 나왔지만 팀원과 연결 안 된 이름은 그 이름으로 따로(연결하면 그 팀원 줄로 옮겨짐)
+  for (const alias of [...new Set(noOwner.map((t) => t.assigneeAlias).filter((x): x is string => !!x))]) {
+    const tasks = noOwner.filter((t) => t.assigneeAlias === alias);
+    const counts = empty();
+    for (const t of tasks) counts[t.status]++;
+    rows.push({ userId: null, name: alias, isMe: false, counts, tasks: sortTasks(tasks), unlinked: true });
+  }
+  const none = noOwner.filter((t) => !t.assigneeAlias);
   if (none.length) {
     const counts = empty();
     for (const t of none) counts[t.status]++;

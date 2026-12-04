@@ -6,7 +6,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUp, Bell, Repeat, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Bell, Repeat, Shuffle, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
 import { LiveSaida } from "@/components/saida/LiveSaida";
 import { api, json } from "@/lib/client/teams";
 import { armSound, play, setSoundOn, soundOn } from "@/lib/client/sound";
@@ -14,9 +14,11 @@ import { moodFor } from "@/lib/saida/mood";
 import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
+import { ReviewCards } from "@/components/saida/ReviewCards";
 import { DEMO_LETTER_TEXT, LetterBar, LetterCard, makeDraft, type LetterDraft } from "@/components/saida/LetterMode";
 import { DemoReplay } from "@/components/saida/DemoReplay";
 import { AckBlock, type BoardActions } from "@/components/team/StationDetail";
+import { looseCount, regroup, regroupText, revertRun } from "@/components/team/OrganizeTools";
 import { useDemoScene } from "@/lib/client/demo-scene";
 import { DEMO_LETTER, DEMO_REPLAY, DEMO_SUMMARY, LAST_SCENE } from "@/lib/demo/scenario";
 import type { Board, Clarification } from "@/lib/model/board";
@@ -80,13 +82,14 @@ type Item = {
   id: string; role: "user" | "saida"; text: string; answer?: Answer; rows?: { id: string; label: string; title: string; due: string | null }[]; error?: boolean;
   upload?: string;                         // 정리를 마친 업로드(파일 되돌리기 버튼)
   undo?: { entity: string; id: string };   // 말로 바꾼 내 업무(되돌리기 버튼)
+  run?: string;                            // [주제 다시 묶기] 실행(한 번에 되돌리기 버튼)
   done?: boolean;                          // 되돌리기를 이미 누름
 };
 
 const MAX_LEN = 1000;
 const NUDGE_LABEL: Record<string, string> = { opinion_request: "의견 요청", deadline_reminder: "리마인드", self_reminder: "나에게 리마인드", assignment: "맡은 일", decision_changed: "바뀐 결정", status_check: "상태 확인 요청" };
 const MAX_KEPT = 40;
-const PROPOSAL_LINK: Record<string, string> = { letter_draft: "/letters/new?draft=", task_change: "/home?give=1", reminder: "/letters" };
+const PROPOSAL_LINK: Record<string, string> = { letter_draft: "/letters/new?draft=", task_change: "/home?review=1", reminder: "/letters" };
 
 // 대화 기록은 같은 탭 안에서만 유지한다(sessionStorage, 서버에 원문 저장 안 함). 저장이 안 되는 환경이면 이번 화면에서만.
 function readKept(key: string): Item[] {
@@ -181,6 +184,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 같은 탭에서 나눈 대화를 다시 보여 줌(브라우저 저장소는 화면이 뜬 뒤에만 읽음)
     setItems(readKept(key));
     if (params.get("give") === "1") setGiving(true);
+    if (params.get("review") === "1") window.setTimeout(() => document.getElementById("review")?.scrollIntoView({ block: "center" }), 600);
     // 저장된 대화를 읽은 다음부터 크기 변화를 움직임으로 보여 준다(처음 그릴 때 튀지 않게)
     requestAnimationFrame(() => setReady(true));
   }, [key, params]);
@@ -378,7 +382,8 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   };
   const onDone = useCallback((r: GiveResult) => {
     const s = r.summary;
-    const text = s.tasks + s.decisions === 0 && s.topics === 0 ? "새로 정리할 내용이 없었어요." : `주제 ${s.topics}개를 정리했어요. 해결 ${s.resolved}개, 확인 필요 ${s.checks}개예요.`;
+    const text = s.pending === 0 && s.topics === 0 ? "새로 정리할 내용이 없었어요."
+      : `주제 ${s.topics}개를 정리했어요. ${s.pending ? `반영 대기 ${s.pending}개를 확인해 주세요.` : "반영할 후보는 없어요."}${s.checks ? ` 확인 필요 ${s.checks}개도 있어요.` : ""}`;
     setItems((prev) => { const next = [...prev, { id: `${Date.now()}-g`, role: "saida" as const, text, upload: r.uploadId }]; keep(key, next); return next; });
     setLastUpload(r.uploadId);
     onUploadDone?.(r.uploadId);
@@ -391,6 +396,26 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     push({ role: "saida", text: r.body.data ? `${r.body.data.reverted}개를 되돌렸어요. ${r.body.data.note}` : r.body.message, error: !r.body.data });
     await onBoardChanged();
   }
+  // [주제 다시 묶기](A55): 주제 없이 정리된 항목이 많으면 대화에서도 바로
+  const [regrouping, setRegrouping] = useState(false);
+  async function doRegroup() {
+    if (demo || regrouping) return;
+    setRegrouping(true);
+    push({ role: "user", text: "주제 다시 묶어 줘" });
+    const r = await regroup(board.teamId);
+    setRegrouping(false);
+    push(r.ok ? { role: "saida", text: regroupText(r.r), run: r.r.runId } : { role: "saida", text: `다시 묶지 못했어요. ${r.message}`, error: true });
+    if (r.ok) await onBoardChanged();
+  }
+  async function undoRun(item: Item) {
+    if (!item.run || item.done) return;
+    const t = await revertRun(board.teamId, item.run);
+    setItems((prev) => { const next = prev.map((x) => (x.id === item.id ? { ...x, done: true } : x)); keep(key, next); return next; });
+    push({ role: "saida", text: t });
+    await onBoardChanged();
+  }
+  const loose = looseCount(board);
+
   async function undo(item: Item) {
     if (!item.undo || item.done) return;
     const r = await api(`/api/teams/${board.teamId}/revert`, json("POST", item.undo));
@@ -440,7 +465,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
 
       {/* 휴대폰: 팀 현황 대신 요약 카드 */}
       <Link className="board-summary" href={`${base}/team`}>
-        <span className="board-summary-text"><strong>팀 현황</strong><span>이번 주 할 일 <b className="num">{todo.length}</b>개</span>{checks > 0 && <span>확인 필요 <b className="num">{checks}</b>개</span>}</span>
+        <span className="board-summary-text"><strong>팀 현황</strong><span>이번 주 할 일 <b className="num">{todo.length}</b>개</span>{checks > 0 && <span>확인 필요 <b className="num">{checks}</b>개</span>}{(board.pending ?? 0) > 0 && <span>반영 대기 <b className="num">{board.pending}</b>개</span>}</span>
         <span className="link">팀 현황 보기</span>
       </Link>
 
@@ -512,9 +537,23 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             {m.answer && <AnswerExtra a={m.answer} base={base} />}
             {m.upload && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => revertUpload(m)}>{m.done ? "되돌렸어요" : "이 파일 정리 되돌리기"}</button>}
             {m.undo && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => undo(m)}>{m.done ? "되돌렸어요" : "되돌리기"}</button>}
+            {m.run && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => undoRun(m)}>{m.done ? "되돌렸어요" : "이번 다시 묶기 되돌리기"}</button>}
           </li>
         ))}
         {scene?.scene === 2 && <li className="chat-msg chat-saida"><button type="button" className="chip chip-sm" onClick={() => scene.goto(3)}>확인 필요 {DEMO_SUMMARY.checks}개 답하기</button></li>}
+        {!demo && loose >= 3 && !items.some((i) => i.run && !i.done) && (
+          <li className="chat-card">
+            <span className="sr-only">사이다:</span>
+            <span className="chat-card-icon" aria-hidden="true"><Shuffle /></span>
+            <div className="chat-card-body">
+              <p className="chat-card-title">주제 없이 정리된 항목이 {loose}개예요</p>
+              <p className="chat-card-line">주제별로 다시 묶어 노선도에서 보기 쉽게 할까요? 사람이 고친 항목은 그대로 두고, 한 번에 되돌릴 수 있어요.</p>
+              <button type="button" className="chip chip-sm chat-action" disabled={regrouping} onClick={doRegroup}>{regrouping ? "묶는 중…" : "주제 다시 묶기"}</button>
+            </div>
+          </li>
+        )}
+        {!demo && <ReviewCards teamId={board.teamId} members={board.members} refreshKey={board} onChanged={onBoardChanged}
+          onSaid={(text, error) => { if (error) push({ role: "saida", text, error: true }); else if (/반영했어요/.test(text)) cheer("done"); }} />}
         {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }}
           demoAnswer={scene ? (body) => {
             scene.answer(q.id, body as { assigneeUserId?: string; due?: string; unknown?: true });

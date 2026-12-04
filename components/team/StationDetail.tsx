@@ -80,9 +80,10 @@ export function StationDetail({ station, line, board, today, resources, ack, act
 
           {task && (
             <dl className="station-facts">
-              <div><dt>담당</dt><dd>{task.assignee ? task.assignee.name : <Missing kind="check" />}{task.assignedBy && <span className="muted small"> {task.assignedBy.name} 님이 정함</span>}</dd></div>
+              <div><dt>담당</dt><dd>{task.assignee ? task.assignee.name : task.assigneeAlias ? <>{task.assigneeAlias} <span className="pill-unlinked">팀원과 연결 안 됨</span></> : <Missing kind="check" />}{task.assignedBy && <span className="muted small"> {task.assignedBy.name} 님이 정함</span>}</dd></div>
               <div><dt>마감</dt><dd>{task.due ? <>{formatDate(task.due)} <span className="num">({dday(task.due, today)})</span>{task.dueComputed && <span className="muted small"> 상대 날짜로 계산</span>}</> : <Missing kind="check" />}</dd></div>
               <div><dt>상태</dt><dd><StatusBadge status={task.status} /></dd></div>
+              {task.requirements && <div><dt>수행 조건</dt><dd style={{ whiteSpace: "pre-wrap" }}>{task.requirements}</dd></div>}
             </dl>
           )}
           {before && <p className="station-note">바뀌기 전: {before.content}</p>}
@@ -92,6 +93,7 @@ export function StationDetail({ station, line, board, today, resources, ack, act
           <p className="station-prov small">
             {prov && isAiSummary(prov) ? <><span className="ai-mark">AI 정리</span> 대화를 근거로 사이다가 정리했어요. 틀리면 고치거나 되돌릴 수 있어요.</>
               : prov?.editedBy ? <>{prov.editedBy.name} 님이 고침{prov.editedAt && <span className="muted"> {formatDateTime(prov.editedAt)}</span>}</>
+              : prov?.approvedBy ? <>대화를 근거로 사이다가 정리했고, {prov.approvedBy.name} 님이 확인해 반영했어요.</>
               : "사람이 정리한 항목이에요."}
           </p>
 

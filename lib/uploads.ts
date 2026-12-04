@@ -128,3 +128,41 @@ export async function handleUploadFile(teamId: string, userId: string, file: For
   }
   return { saved: true, counts: await saveUpload(teamId, userId, parsed), failures };
 }
+
+// 대화 속 이름 ↔ 팀원 연결(사람이 고른 것만). 그 이름이 담당자로 나온 업무(assignee_alias)도 그 팀원으로 채우고,
+// '담당자 확인 필요' 질문은 답한 것으로 닫는다. 바뀐 업무는 change_log에 고친 사람으로 남아 되돌릴 수 있다.
+export async function linkChatNames(teamId: string, mappings: { chatName: string; memberId: string | null }[], actorId: string) {
+  const names = mappings.map((m) => m.chatName);
+  if (new Set(names).size !== names.length) throw new ApiError(400, "같은 이름이 두 번 들어 있어요.");
+  const memberIds = [...new Set(mappings.map((m) => m.memberId).filter((x): x is string => !!x))];
+  const sql = db();
+  if (memberIds.length) {
+    const found = await sql`SELECT user_id FROM team_members WHERE team_id = ${teamId} AND user_id = ANY(${memberIds})`;
+    if (found.length !== memberIds.length) throw new ApiError(400, "이 팀의 구성원이 아닌 사람에게는 연결할 수 없어요.");
+  }
+  await sql.transaction(
+    mappings.flatMap((m) => [
+      sql`UPDATE team_members SET aliases = array_remove(aliases, ${m.chatName}) WHERE team_id = ${teamId}`,
+      ...(m.memberId ? [sql`UPDATE team_members SET aliases = array_append(aliases, ${m.chatName}) WHERE team_id = ${teamId} AND user_id = ${m.memberId}`] : []),
+      sql`UPDATE chat_messages SET member_user_id = ${m.memberId} WHERE team_id = ${teamId} AND sender_name = ${m.chatName}`,
+    ]),
+  );
+  let filled = 0;
+  for (const m of mappings.filter((x) => x.memberId)) {
+    const ts = await sql`SELECT id, status FROM tasks WHERE team_id = ${teamId} AND reverted_at IS NULL AND assignee_user_id IS NULL AND assignee_alias = ${m.chatName}`;
+    if (!ts.length) continue;
+    const now = new Date().toISOString();
+    const q: unknown[] = [];
+    for (const t of ts) {
+      const status = t.status === "needs_check" ? "planned" : (t.status as string);
+      q.push(sql`UPDATE tasks SET assignee_user_id = ${m.memberId}, assigned_by = ${actorId}, assigned_via = ${m.memberId === actorId ? "self" : "answer"}, status = ${status}, edited_by = ${actorId}, edited_at = ${now}, updated_at = now() WHERE id = ${t.id}`);
+      q.push(sql`INSERT INTO change_log (team_id, entity, entity_id, action, before, after, actor_user_id)
+        VALUES (${teamId}, 'task', ${t.id}, 'update', ${JSON.stringify({ assignee_user_id: null, status: t.status })}, ${JSON.stringify({ assignee_user_id: m.memberId, status })}, ${actorId})`);
+      q.push(sql`UPDATE clarifications SET status = 'answered', answer = ${JSON.stringify({ assigneeUserId: m.memberId, via: "name_link" })}, answered_by = ${actorId}, answered_at = now()
+        WHERE task_id = ${t.id} AND field = 'assignee' AND status = 'open'`);
+      filled++;
+    }
+    await sql.transaction(q as never);
+  }
+  return { chatNames: await chatNamesForTeam(teamId), filled };
+}

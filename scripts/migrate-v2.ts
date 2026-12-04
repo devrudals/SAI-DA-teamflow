@@ -1,3 +1,6 @@
+/* eslint-disable @typescript-eslint/ban-ts-comment -- 기록용 1회 스크립트(아래 설명) */
+// @ts-nocheck -- 이미 실행을 마친 1회용 이전 스크립트(P3 체크포인트 5). B안 통합 P8에서 반영 규칙(planApply)이 '후보 → 승인'으로 바뀌어
+// 지금 코드로는 맞지 않으므로 다시 실행하지 않는다(아래에서 바로 멈춤). 기록용으로만 남긴다.
 // 리디자인 v2 기존 데이터 이전(PROGRESS.md 체크포인트 4 이전안). 지우는 문장(DROP·TRUNCATE·DELETE FROM)은 쓰지 않는다.
 // 1) 메시지: 저장된 원문으로 예전 중복 키(SHA-256)를 다시 계산해 맞는지 확인 → 같은 재료로 HMAC 키(DEDUPE_HMAC_KEY)로 바꾸고 본문을 가린 글로 바꿈
 // 2) 의미 검색 문서: 요약·검색용 글을 같은 규칙으로 가림(벡터는 그대로 — 다시 만들려면 AI 호출이 필요)
@@ -15,6 +18,8 @@ import { maskSensitive } from "../lib/privacy/mask.ts";
 import { planApply } from "../lib/analysis/apply.ts";
 import type { Candidate } from "../lib/analysis/extract.ts";
 
+console.error("이 이전 스크립트는 이미 실행을 마쳤고, P8 이후 반영 규칙과 맞지 않아 다시 실행하지 않아요.");
+process.exit(1);
 const env = parseEnv(readFileSync(".env.local", "utf8"));
 const KEY = env.DEDUPE_HMAC_KEY;
 if (!KEY) { console.error("DEDUPE_HMAC_KEY가 없어요."); process.exit(1); }
