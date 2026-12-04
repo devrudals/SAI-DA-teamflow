@@ -1,11 +1,14 @@
 "use client";
 
 // 역 상세(설계 §6.1): 근거 대화·자료, 'AI 정리' 표시, 고치기·되돌리기, 바뀐 결정 [확인했어요](§6.7), 주제 이름 고치기·합치기(§10.1).
+// P9: 업무면 수행 조건, 결과물 제출 상태 배지, 제출 링크 입력(담당자·팀장만), 제출 이력(팀원 모두). 제출해도 진행 상태는 그대로.
 // 네이티브 <dialog>(showModal)라 초점이 안에 갇히고 Esc로 닫히며, 닫으면 연 버튼으로 초점이 돌아간다.
 // 흐림 레이어를 늘리지 않으려고 불투명에 가까운 유리만 쓴다.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { Meta, Missing, StatusBadge } from "@/components/ui";
+import { Badge, Meta, Missing, StatusBadge } from "@/components/ui";
+import { api, json } from "@/lib/client/teams";
+import { SUBMISSION_LABEL, checkLink, lateText, type SubmissionState } from "@/lib/model/submission";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { isAiSummary, type Board, type DecisionAck, type Provenance } from "@/lib/model/board";
 import { STATION_GLYPH, STATION_LABEL, dday, type MetroLine, type Station } from "@/lib/model/metro";
@@ -18,6 +21,7 @@ export type BoardActions = {
   revert: (entity: string, id: string) => Promise<string | null>;
   changeDecision: (decisionId: string, content: string) => Promise<string | null>;
   ack: (decisionId: string, on: boolean) => Promise<string | null>;
+  refresh?: () => Promise<void>; // 결과물을 낸 뒤 팀 현황 다시 읽기
 };
 
 export function StationDetail({ station, line, board, today, resources, ack, actions, onClose }: {
@@ -83,9 +87,11 @@ export function StationDetail({ station, line, board, today, resources, ack, act
               <div><dt>담당</dt><dd>{task.assignee ? task.assignee.name : task.assigneeAlias ? <>{task.assigneeAlias} <span className="pill-unlinked">팀원과 연결 안 됨</span></> : <Missing kind="check" />}{task.assignedBy && <span className="muted small"> {task.assignedBy.name} 님이 정함</span>}</dd></div>
               <div><dt>마감</dt><dd>{task.due ? <>{formatDate(task.due)} <span className="num">({dday(task.due, today)})</span>{task.dueComputed && <span className="muted small"> 상대 날짜로 계산</span>}</> : <Missing kind="check" />}</dd></div>
               <div><dt>상태</dt><dd><StatusBadge status={task.status} /></dd></div>
-              {task.requirements && <div><dt>수행 조건</dt><dd style={{ whiteSpace: "pre-wrap" }}>{task.requirements}</dd></div>}
+              <div><dt>수행 조건</dt><dd style={{ whiteSpace: "pre-wrap" }}>{task.requirements || <Missing kind="none" />}</dd></div>
+              <div><dt>제출</dt><dd><SubmissionBadge state={task.submission?.state ?? "not_submitted"} /></dd></div>
             </dl>
           )}
+          {task && <SubmissionBlock key={task.id} board={board} task={task} actions={actions} />}
           {before && <p className="station-note">바뀌기 전: {before.content}</p>}
           {after && <p className="station-note">이 결정은 나중에 바뀌었어요: {after.content}</p>}
           {decision?.supersedesId && ack && <AckBlock ack={ack} decisionId={decision.id} actions={actions} />}
@@ -200,6 +206,7 @@ function EditForm({ board, task, decision, note, station, busy, onCancel, onSubm
   const [title, setTitle] = useState(task?.title ?? decision?.content ?? note?.content ?? station.label);
   const [assignee, setAssignee] = useState(task?.assignee?.userId ?? "");
   const [due, setDue] = useState(task?.due ?? "");
+  const [req, setReq] = useState(task?.requirements ?? "");
   const [status, setStatus] = useState<string>(task?.status ?? "planned");
   const [kind, setKind] = useState<string>(decision?.kind ?? "decided");
   const [topic, setTopic] = useState(task?.topicId ?? decision?.topicId ?? note?.topicId ?? "");
@@ -212,6 +219,7 @@ function EditForm({ board, task, decision, note, station, busy, onCancel, onSubm
       if (due !== (task.due ?? "")) set.due = due || null;
       if (status !== task.status) set.status = status;
       if (topic !== (task.topicId ?? "")) set.topicId = topic || null;
+      if (req.trim() !== (task.requirements ?? "")) set.requirements = req.trim() || null;
       onSubmit({ entity: "task", id: task.id, set });
     } else if (decision) {
       // 서버는 결정·논의를 한 번에 한 칸씩 고친다 → 바뀐 칸 하나만(여러 칸이면 내용부터)
@@ -245,6 +253,10 @@ function EditForm({ board, task, decision, note, station, busy, onCancel, onSubm
             </select>
           </label>
           <label className="field" htmlFor={`${p}-d`}><span className="field-label">마감</span><input id={`${p}-d`} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
+          <label className="field" htmlFor={`${p}-r`}>
+            <span className="field-label">수행 조건</span>
+            <textarea id={`${p}-r`} rows={2} maxLength={2000} value={req} placeholder="예: 표 2개 이상, A4 2쪽" onChange={(e) => setReq(e.target.value)} />
+          </label>
           <label className="field" htmlFor={`${p}-s`}>
             <span className="field-label">상태</span>
             <select id={`${p}-s`} value={status} onChange={(e) => setStatus(e.target.value)}>{STATUS_OPTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -312,5 +324,65 @@ function TopicForm({ board, topicId, title, busy, onCancel, onSubmit }: { board:
         </form>
       )}
     </div>
+  );
+}
+
+const SUB_TONE: Record<SubmissionState, "neutral" | "success" | "warning"> = { not_submitted: "neutral", submitted: "success", late_submitted: "warning", overdue: "warning" };
+export function SubmissionBadge({ state }: { state: SubmissionState }) {
+  return <Badge tone={SUB_TONE[state]}>{SUBMISSION_LABEL[state]}</Badge>;
+}
+
+type Sub = { id: string; url: string; submittedAt: string; lateMinutes: number; submittedBy: { userId: string; name: string } | null };
+
+// 결과물 제출: 이력은 팀원 모두, 링크 내기는 그 업무의 담당자·팀장만(서버가 다시 확인). 다시 내면 이력으로 쌓인다
+function SubmissionBlock({ board, task, actions }: { board: Board; task: Board["tasks"][number]; actions: BoardActions }) {
+  const me = board.members.find((m) => m.isMe)?.userId ?? null;
+  const canSubmit = !actions.demo && (board.myRole === "leader" || (!!me && task.assignee?.userId === me));
+  const [items, setItems] = useState<Sub[] | null>(null);
+  const [url, setUrl] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    if (actions.demo) { setItems([]); return; }
+    const r = await api<{ items: Sub[] }>(`/api/teams/${board.teamId}/tasks/${task.id}/submissions`);
+    setItems(r.body.data?.items ?? []);
+  }, [actions.demo, board.teamId, task.id]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- 역을 열 때 제출 이력을 서버에서 읽어 옴
+  useEffect(() => { void load(); }, [load]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const c = checkLink(url);
+    if ("error" in c) { setMsg(c.error); return; }
+    setBusy(true);
+    const r = await api(`/api/teams/${board.teamId}/tasks/${task.id}/submissions`, json("POST", { url: c.url }));
+    setBusy(false);
+    setMsg(r.body.message);
+    if (r.http === 201) { setUrl(""); await load(); await actions.refresh?.(); }
+  }
+  const p = `sub-${task.id.slice(0, 8)}`;
+  return (
+    <section aria-labelledby={`${p}-h`} className="sub-block">
+      <h3 id={`${p}-h`} className="station-h">결과물 제출 <span className="muted small">{items ? `${items.length}번` : ""}</span></h3>
+      <p className="small muted">마감 {task.due ? `${formatDate(task.due)} 23:59까지` : "정보 없음"}. 링크를 내도 진행 상태(끝남 여부)는 그대로예요.</p>
+      {canSubmit ? (
+        <form className="sub-form" onSubmit={submit}>
+          <label className="sr-only" htmlFor={`${p}-u`}>결과물 링크(https)</label>
+          <input id={`${p}-u`} type="url" inputMode="url" placeholder="https://" maxLength={2000} value={url} onChange={(e) => setUrl(e.target.value)} />
+          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !url.trim()}>{items?.length ? "다시 내기" : "제출"}</button>
+        </form>
+      ) : !actions.demo && <p className="small muted">결과물은 담당자나 팀장이 낼 수 있어요.</p>}
+      {msg && <p className="small station-msg" role="status">{msg}</p>}
+      {items && items.length > 0 && (
+        <ol className="sub-list">
+          {items.map((x) => (
+            <li key={x.id}>
+              <a className="link sub-url" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.url}<span className="sr-only"> (새 창)</span></a>
+              <span className="small muted"><Meta items={[x.submittedBy?.name ?? "탈퇴한 팀원", formatDateTime(x.submittedAt), x.lateMinutes ? `지각 ${lateText(x.lateMinutes)}` : "정시"]} /></span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }

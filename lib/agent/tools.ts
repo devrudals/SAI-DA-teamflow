@@ -4,6 +4,7 @@ import type { SessionUser } from "@/lib/auth/session";
 import { createDraft } from "@/lib/letters/service";
 import { semanticSearch } from "@/lib/rag";
 import type { ToolDef } from "./loop";
+import { SUBMISSION_LABEL, lateText, submissionState, type SubmissionRow } from "@/lib/model/submission";
 
 // 사이다 에이전트 도구. 모두 "로그인한 사용자의 그 팀" 데이터만 본다(팀 구성원 확인은 라우트에서 먼저 한다).
 // 다른 팀원에게 메시지를 보내는 도구는 없다. 편지는 초안만, 업무 변경은 제안만, 리마인드는 나에게만.
@@ -26,6 +27,11 @@ export const TOOL_DEFS: ToolDef[] = [
       status: { type: "string", enum: ["planned", "in_progress", "done", "needs_check", "not_done"] },
       dueBefore: date,
     }),
+  },
+  {
+    name: "getSubmissionStatus",
+    description: "업무별 결과물 제출 현황(미제출·제출 완료·지각 제출·마감 지남·미제출, 제출 횟수, 마지막 제출 시각). 진행 상태와 따로 본다. '내가 제출 안 한 결과물'은 assignee=me, only=unsubmitted",
+    parameters: S({ assignee: { type: "string", enum: ["me", "anyone"] }, only: { type: "string", enum: ["unsubmitted", "all"] } }),
   },
   { name: "listDecisions", description: "팀의 승인된 결정·미결정 사항", parameters: S({ from: date, to: date, kind: { type: "string", enum: ["decided", "undecided"] } }) },
   { name: "searchRecords", description: "팀 대화 기록 검색: 키워드가 들어간 메시지(messages) + 뜻이 비슷한 대화 묶음 상위 5개(similarSegments, 유사도는 정확도가 아님). 근거 메시지 ID를 돌려줌", parameters: S({ query: { type: "string" }, from: date, to: date }, ["query"]) },
@@ -93,6 +99,25 @@ export async function executeTool(ctx: AgentCtx, name: string, a: Record<string,
           AND (${d("dueBefore")}::date IS NULL OR t.due <= ${d("dueBefore")}::date)
         ORDER BY t.due NULLS LAST LIMIT 30`;
       return { tasks: rows.map((r) => ({ taskId: r.id, title: r.title, assignee: r.nickname ?? "확인 필요", due: r.due ?? "정보 없음", dueComputed: r.due_computed, status: r.status, evidenceMessageIds: r.evidence_message_ids })) };
+    }
+    case "getSubmissionStatus": {
+      const mine = (str("assignee") ?? "me") === "me";
+      const rows = await sql`
+        SELECT t.id, t.title, to_char(t.due, 'YYYY-MM-DD') AS due, t.status, u.nickname,
+               coalesce((SELECT json_agg(json_build_object('submittedAt', s.submitted_at, 'lateMinutes', s.late_minutes) ORDER BY s.submitted_at DESC)
+                         FROM task_submissions s WHERE s.task_id = t.id), '[]') AS subs
+        FROM tasks t LEFT JOIN users u ON u.id = t.assignee_user_id
+        WHERE t.team_id = ${ctx.teamId} AND t.reverted_at IS NULL AND (${!mine} OR t.assignee_user_id = ${ctx.user.id})
+        ORDER BY t.due NULLS LAST, t.created_at LIMIT 40`;
+      const now = new Date();
+      const list = rows.map((r) => {
+        const subs = (r.subs as SubmissionRow[]).map((x) => ({ submittedAt: new Date(x.submittedAt).toISOString(), lateMinutes: x.lateMinutes }));
+        const state = submissionState((r.due as string | null) ?? null, subs, now);
+        return { taskId: r.id, title: r.title, assignee: r.nickname ?? "확인 필요", due: r.due ?? "정보 없음", status: r.status, submission: SUBMISSION_LABEL[state], state,
+          submissions: subs.length, lastSubmittedAt: subs[0]?.submittedAt ?? null, lastLate: subs[0] ? lateText(subs[0].lateMinutes) : null };
+      });
+      const only = str("only") === "unsubmitted";
+      return { tasks: only ? list.filter((x) => x.state === "not_submitted" || x.state === "overdue") : list, note: "제출 상태는 진행 상태(끝남 여부)와 따로예요. 링크를 냈다고 끝남이 되지는 않아요." };
     }
     case "listDecisions": {
       const rows = await sql`

@@ -25,7 +25,7 @@ import type { Board, Clarification } from "@/lib/model/board";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
 import { rememberSince, useBoard, useMine, useSource, useToday } from "@/lib/client/source";
 import { boardIsEmpty, weekTodo } from "@/lib/model/board";
-import { briefLine, myOpenTasks, weekReply } from "@/lib/saida/brief";
+import { briefLine, myOpenTasks, weekReply, type MyNudge } from "@/lib/saida/brief";
 import { formatDateTime } from "@/lib/format";
 
 export function SaidaScreen() {
@@ -516,6 +516,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
                 {n.body && <p className="chat-card-line">{n.body}</p>}
                 {n.kind === "decision_changed" && <p className="chat-card-line"><Link className="link" href={`${base}/team${n.linkPath?.startsWith("/team?") ? n.linkPath.slice(5) : ""}`}>팀 현황에서 확인하기</Link></p>}
                 {ackId && ack && (demoActions || !demo) && <AckBlock ack={ack} decisionId={ackId} actions={demoActions ?? realAck} />}
+                {n.askDone && !demo && <AskDone n={n} onDone={async () => { cheer("done"); await onBoardChanged(); await onTeamChanged(); }} />}
                 <p className="chat-card-meta">
                   <span>{NUDGE_LABEL[n.kind] ?? "리마인드"}</span>
                   <span className="pill-mine">나만 보기</span>
@@ -670,3 +671,37 @@ function QuestionCard({ q, board, onAnswered, demoAnswer }: { q: Clarification; 
   );
 }
 
+// 결과물을 낸 담당자에게 한 번만: "끝남으로 바꿀까요?"(P9). [끝남으로 바꾸기]는 내 업무 상태 고치기와 같고(기록·되돌리기),
+// [아직이에요]는 이 브라우저에서만 버튼을 접는다(다시 묻지 않음 — 서버의 같은 업무 요청은 하나뿐)
+function AskDone({ n, onDone }: { n: MyNudge; onDone: () => Promise<void> }) {
+  const a = n.askDone!;
+  const key = `saida.askDone.${n.id}`;
+  const [hidden, setHidden] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 이 브라우저에서 접어 둔 질문인지 읽음
+    try { setHidden(localStorage.getItem(key) === "1"); } catch { /* 저장소를 못 쓰면 그대로 보임 */ }
+  }, [key]);
+  if (a.taskStatus === "done") return <p className="chat-card-line muted small">이 일은 끝남으로 되어 있어요.</p>;
+  if (a.taskStatus === null || hidden) return msg ? <p className="chat-card-line small">{msg}</p> : null;
+  async function done() {
+    setBusy(true);
+    const r = await api(`/api/teams/${a.teamId}/items`, json("PATCH", { entity: "task", id: a.taskId, set: { status: "done" } }));
+    setBusy(false);
+    if (r.http === 200) { setMsg("끝남으로 바꿨어요. 팀 현황에서 되돌릴 수 있어요."); setHidden(true); await onDone(); }
+    else setMsg(r.body.message);
+  }
+  function later() {
+    try { localStorage.setItem(key, "1"); } catch { /* 저장 못 해도 이번엔 접음 */ }
+    setHidden(true);
+    setMsg("그대로 둘게요.");
+  }
+  return (
+    <div className="btn-row">
+      <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={done}>끝남으로 바꾸기</button>
+      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={later}>아직이에요</button>
+      {msg && <p className="small give-msg is-warn" role="alert">{msg}</p>}
+    </div>
+  );
+}

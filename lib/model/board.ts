@@ -42,6 +42,7 @@ export type BoardTask = Provenance & {
   evidence: EvidenceMsg[];
   doneEvidence: EvidenceMsg[]; // '해결됨'의 근거(담당자 본인의 완료 표현 또는 결과물 공유)
   requirements?: string | null; // 수행 조건(P8, 대화에 나온 것을 승인해 반영)
+  submission?: { state: import("./submission").SubmissionState; count: number; latestAt: string | null }; // 결과물 제출 상태(P9, 진행 상태와 따로)
   createdAt: string;
 };
 

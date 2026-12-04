@@ -65,6 +65,7 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
         if (demo) return "예시 화면에서는 저장하지 않아요.";
         return call(`/api/decisions/${decisionId}/ack`, { method: on ? "POST" : "DELETE" });
       },
+      refresh: async () => { await onChanged?.(); },
     };
   }, [board.teamId, demo, onChanged, scene]);
 

@@ -10,7 +10,7 @@ import { currentValues, insertLogs, setRow, type Entity, type Row } from "./rows
 
 type Actor = { id: string; role: "leader" | "member" };
 export type EditInput =
-  | { entity: "task"; id: string; set: { title?: string; assigneeUserId?: string | null; due?: string | null; status?: string; topicId?: string | null } }
+  | { entity: "task"; id: string; set: { title?: string; assigneeUserId?: string | null; due?: string | null; status?: string; topicId?: string | null; requirements?: string | null } }
   | { entity: "decision"; id: string; set: { content?: string; kind?: string; topicId?: string | null } }
   | { entity: "topic_note"; id: string; set: { content?: string; topicId?: string | null } }
   | { entity: "topic"; id: string; set: { title?: string; mergeInto?: string } };
@@ -29,7 +29,7 @@ export async function editItem(teamId: string, input: EditInput, actor: Actor) {
 
   if (input.entity === "task") {
     const s = input.set;
-    const cur = await currentValues("task", input.id, ["title", "assignee_user_id", "assigned_by", "assigned_via", "due", "due_computed", "status", "topic_id", "reverted_at"]);
+    const cur = await currentValues("task", input.id, ["title", "assignee_user_id", "assigned_by", "assigned_via", "due", "due_computed", "status", "topic_id", "reverted_at", "requirements"]);
     if (!cur || cur.team_id !== teamId || cur.reverted_at) throw notFound("업무");
     const owner = cur.assignee_user_id as string | null;
     const touchesOwner = s.assigneeUserId !== undefined || s.due !== undefined || s.status !== undefined;
@@ -37,6 +37,8 @@ export async function editItem(teamId: string, input: EditInput, actor: Actor) {
       throw new ApiError(403, "다른 사람이 맡은 일의 담당·마감·상태는 그 사람이나 팀장만 바꿀 수 있어요. 사이다에게 확인 요청을 부탁해 주세요.");
     }
     if (s.title !== undefined && s.title !== cur.title) set.title = s.title;
+    // 수행 조건(P9): 내용 고치기라 팀원 누구나(바뀐 기록이 남고 되돌릴 수 있음). 비우면 '정보 없음'
+    if (s.requirements !== undefined && (s.requirements || null) !== ((cur.requirements as string | null) ?? null)) set.requirements = s.requirements || null;
     if (s.assigneeUserId !== undefined && s.assigneeUserId !== owner) {
       if (s.assigneeUserId) {
         const [m] = await sql`SELECT 1 FROM team_members WHERE team_id = ${teamId} AND user_id = ${s.assigneeUserId}`;

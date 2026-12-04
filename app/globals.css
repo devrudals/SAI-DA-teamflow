@@ -4570,3 +4570,36 @@ html.sheet-open body {
   align-items: flex-start;
   gap: 6px;
 }
+
+/* 결과물 제출(P9) */
+.sub-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sub-form {
+  display: flex;
+  gap: 8px;
+}
+
+.sub-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 1.2em;
+}
+
+.sub-list li {
+  display: flex;
+  flex-direction: column;
+}
+
+.sub-url {
+  overflow-wrap: anywhere;
+}

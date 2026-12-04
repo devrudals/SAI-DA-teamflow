@@ -7,6 +7,10 @@ const DateSchema = z.iso.date({ error: "날짜는 YYYY-MM-DD 형식이어야 해
 const Hour = z.number().int().min(0).max(23);
 
 export const IdParams = z.object({ id: IdSchema });
+export const TaskParams = z.object({ id: IdSchema, taskId: IdSchema });
+
+// 결과물 제출(P9): https 링크만, 2,000자 이하(형식은 서버가 lib/model/submission.ts로 다시 확인)
+export const SubmitLinkBody = z.object({ url: z.string({ error: "링크를 입력해 주세요." }).max(2000, "링크는 2,000자까지예요.") });
 
 // 인증
 // 추가 동의 요청은 정해진 동의항목만(지금은 카카오톡 메시지 전송)
@@ -177,6 +181,7 @@ export const EditItemBody = z.discriminatedUnion("entity", [
     due: DateSchema.nullable().optional(),
     status: TaskStatusSchema.optional(),
     topicId: IdSchema.nullable().optional(),
+    requirements: z.string().trim().max(2000, "수행 조건은 2,000자까지예요.").nullable().optional(),
   }).strict() }),
   z.object({ entity: z.literal("decision"), id: IdSchema, set: z.object({
     content: Title(300).optional(),

@@ -86,7 +86,9 @@ export async function runDailyReminders(opts: { teamIds?: string[]; now?: Date }
   const tasks = await sql`
     SELECT t.id, t.team_id, t.title, to_char(t.due, 'YYYY-MM-DD') AS due, t.assignee_user_id, u.nickname
     FROM tasks t LEFT JOIN users u ON u.id = t.assignee_user_id
-    WHERE t.status <> 'done' AND t.due IN (${today}::date, ${tomorrow}::date)
+    WHERE t.status <> 'done' AND t.reverted_at IS NULL AND t.due IN (${today}::date, ${tomorrow}::date)
+      -- 결과물을 이미 냈으면(정시·지각 모두) 마감 리마인드를 건너뛴다(P9)
+      AND NOT EXISTS (SELECT 1 FROM task_submissions s WHERE s.task_id = t.id)
       AND (${opts.teamIds ?? null}::uuid[] IS NULL OR t.team_id = ANY(${opts.teamIds ?? null}::uuid[]))`;
   r.teams = new Set(tasks.map((t) => t.team_id)).size;
 

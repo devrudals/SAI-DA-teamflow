@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import type { Board, BoardDecision, BoardTask, Clarification, DecisionAck, EvidenceMsg, PersonRef, Topic } from "@/lib/model/board";
 import { extractResources } from "@/lib/model/team-view";
+import { submissionState, type SubmissionRow } from "@/lib/model/submission";
 
 // 팀 현황 한 번에 읽기(팀원 모두가 보는 정보만). 되돌린 항목(reverted_at)과 합쳐진 주제는 빼고,
 // 'AI 정리'는 origin ai + 사람이 고치지 않음(edited_by 없음)으로 판단한다. 개인 요청·리마인드·편지는 넣지 않는다.
@@ -88,7 +89,7 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
   const resources = extractResources(resMsgs.map((m) => ({ id: m.id as string, sentAt: new Date(m.sent_at).toISOString(), sender: (m.sender_name as string) || "회의록·문서", text: m.content as string })));
 
   // 연결 안 된 대화 속 이름(이름만), 되돌릴 수 있는 정리 실행, 다시 정리할 수 있는 업로드, 반영 대기 수(P8: 승인 전 후보는 현황에 넣지 않고 개수만)
-  const [unlinked, runs, ups, [pend]] = await Promise.all([
+  const [unlinked, runs, ups, [pend], subs] = await Promise.all([
     sql`SELECT DISTINCT m.sender_name AS name FROM chat_messages m WHERE m.team_id = ${teamId} AND NOT m.is_system AND m.sender_name <> ''
           AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = ${teamId} AND m.sender_name = ANY(tm.aliases)) ORDER BY 1 LIMIT 30`,
     sql`SELECT id, kind, created_at, summary FROM ai_runs WHERE team_id = ${teamId} AND reverted_at IS NULL ORDER BY created_at DESC LIMIT 3`,
@@ -96,7 +97,12 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
           FROM uploads u WHERE u.team_id = ${teamId} AND u.reverted_at IS NULL AND u.reanalysis_of IS NULL ORDER BY u.created_at DESC LIMIT 10`,
     sql`SELECT (SELECT count(*) FROM extractions WHERE team_id = ${teamId} AND status = 'pending' AND kind IN ('task', 'decision', 'undecided', 'issue'))::int
              + (SELECT count(*) FROM proposals p JOIN tasks t ON t.id = p.task_id WHERE p.team_id = ${teamId} AND p.status = 'pending' AND t.reverted_at IS NULL)::int AS n`,
+    sql`SELECT task_id, submitted_at, late_minutes FROM task_submissions WHERE team_id = ${teamId} ORDER BY submitted_at DESC`,
   ]);
+  // 결과물 제출 상태(P9): 진행 상태와 따로. 이력은 역 상세에서 따로 불러온다
+  const subsBy = new Map<string, SubmissionRow[]>();
+  for (const r of subs) subsBy.set(r.task_id as string, [...(subsBy.get(r.task_id as string) ?? []), { submittedAt: new Date(r.submitted_at as string).toISOString(), lateMinutes: r.late_minutes as number }]);
+  const now = new Date();
 
   const notesBy = new Map<string | null, typeof notes>();
   for (const n of notes) notesBy.set(n.topic_id ?? null, [...(notesBy.get(n.topic_id ?? null) ?? []), n]);
@@ -126,6 +132,7 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
       evidence: evidence(r.evidence_message_ids),
       doneEvidence: evidence(r.done_evidence_message_ids ?? []),
       requirements: (r.requirements as string | null) ?? null,
+      submission: { state: submissionState(r.due ?? null, subsBy.get(r.id) ?? [], now), count: subsBy.get(r.id)?.length ?? 0, latestAt: subsBy.get(r.id)?.[0]?.submittedAt ?? null },
       createdAt: new Date(r.created_at).toISOString(),
     })),
     decisions: decisions.map((r): BoardDecision => ({
