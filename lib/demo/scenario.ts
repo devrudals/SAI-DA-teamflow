@@ -34,28 +34,6 @@ export const SCENES = [
 ] as const;
 export const LAST_SCENE = SCENES.length - 1;
 
-// 발표 모드(?present=1) 상단 자막(P12): 장면마다 한 줄. 장면 수·순서는 SCENES와 같다
-export const CAPTIONS: readonly string[] = [
-  "단톡방 대화 파일을 사이다에게 건네면 시작해요",
-  "읽기 → 중복 거르기 → 민감 정보 가리기 → 주제 묶기, 실제 단계를 그대로 보여 줘요",
-  "논의 흐름만 바로 정리하고, 업무·결정은 승인 전까지 팀 현황에 넣지 않아요",
-  "비슷한 기존 업무를 찾아, 바뀐 칸만 골라 반영해요",
-  "링크를 내면 정시·지각을 서버가 판정해요. 제출해도 '끝남'은 자동이 아니에요",
-  "바뀐 결정은 '확인했어요'를 받아요. 누가 안 눌렀는지는 보이지 않아요",
-  "직접 하기 어려운 말은 사이다가 다듬어 익명으로 전해요",
-  "흩어진 대화는 잇고, 못다 한 말은 전하다",
-];
-
-// 장면이 바뀌면 차례로 스크롤해 각각 2초 동안 강조할 핵심 요소(CSS 선택자, 화면에 보이는 것만). 없는 장면은 빈 목록
-// 장면 2: '반영 대기 N개' → 노선도의 새 역(좁은 화면에서는 팀 현황 대신 요약 카드)
-export const SPOTLIGHT: Record<number, string[]> = {
-  2: [".pending-note", ".metro-st.is-new", ".board-summary"],
-  3: [".review-match"],
-  4: ["[data-demo-focus='submit']", "[data-demo-focus='ask']"],
-  5: [".chat-card:has(.ack-block)"],
-  6: [".letter-card .changes"],
-};
-
 // 장면 3에서 승인해 팀 현황에 들어온 업무 ID(장면 3·4 동안 '방금 승인' 표시)
 export function justApprovedIds(st: DemoState, board: Board): Set<string> {
   if (st.scene !== 3 && st.scene !== 4) return new Set();

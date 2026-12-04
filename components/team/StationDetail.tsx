@@ -20,6 +20,7 @@ export type Sub = { id: string; url: string; submittedAt: string; lateMinutes: n
 export type BoardActions = {
   demo: boolean;
   demoSubmissions?: Record<string, Sub[]>;
+  demoFlow?: { link: string; submit: () => void }; // /demo 따라 보는 시연(P13): 제출 칸 글과 [제출]을 단계 상태로
   edit: (body: Record<string, unknown>) => Promise<string | null>; // 실패하면 이유
   revert: (entity: string, id: string) => Promise<string | null>;
   changeDecision: (decisionId: string, content: string) => Promise<string | null>;
@@ -82,7 +83,7 @@ export function StationDetail({ station, line, board, today, resources, ack, act
               <p className="station-kind"><Meta items={[STATION_LABEL[s.kind], line?.title, formatDate(s.day)]} /></p>
               <h2 id="station-title" className="station-title">{s.label}</h2>
             </div>
-            <button type="button" className="pill-icon-btn" onClick={() => ref.current?.close()}><X aria-hidden="true" /><span className="sr-only">닫기</span></button>
+            <button type="button" className="pill-icon-btn" data-demo-target="station-close" onClick={() => ref.current?.close()}><X aria-hidden="true" /><span className="sr-only">닫기</span></button>
           </header>
 
           {task && (
@@ -163,7 +164,7 @@ export function AckBlock({ ack, decisionId, actions }: { ack: DecisionAck; decis
     <div className="ack-block">
       <p><strong className="num">{ack.total}명 중 {ack.acked}명</strong> 확인했어요.</p>
       <p className="small muted">확인은 동의가 아니에요. 누가 확인했는지는 보이지 않아요.</p>
-      <button type="button" className={`btn btn-sm ${ack.mine ? "btn-ghost" : "btn-primary"}`} aria-pressed={ack.mine} disabled={busy}
+      <button type="button" className={`btn btn-sm ${ack.mine ? "btn-ghost" : "btn-primary"}`} data-demo-target="ack-btn" aria-pressed={ack.mine} disabled={busy}
         onClick={async () => { setBusy(true); const e = await actions.ack(decisionId, !ack.mine); setErr(e ?? ""); setBusy(false); }}>
         {ack.mine ? "확인했어요 (취소하기)" : "확인했어요"}
       </button>
@@ -338,7 +339,8 @@ export function SubmissionBadge({ state }: { state: SubmissionState }) {
 // 결과물 제출: 이력은 팀원 모두, 링크 내기는 그 업무의 담당자·팀장만(서버가 다시 확인). 다시 내면 이력으로 쌓인다
 function SubmissionBlock({ board, task, actions }: { board: Board; task: Board["tasks"][number]; actions: BoardActions }) {
   const me = board.members.find((m) => m.isMe)?.userId ?? null;
-  const canSubmit = !actions.demo && (board.myRole === "leader" || (!!me && task.assignee?.userId === me));
+  const flow = actions.demoFlow;
+  const canSubmit = (!actions.demo || !!flow) && (board.myRole === "leader" || (!!me && task.assignee?.userId === me));
   const [items, setItems] = useState<Sub[] | null>(null);
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState("");
@@ -353,6 +355,7 @@ function SubmissionBlock({ board, task, actions }: { board: Board; task: Board["
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (flow) { flow.submit(); return; } // 시연: 서버에 내지 않고 그 단계로
     const c = checkLink(url);
     if ("error" in c) { setMsg(c.error); return; }
     setBusy(true);
@@ -369,13 +372,13 @@ function SubmissionBlock({ board, task, actions }: { board: Board; task: Board["
       {canSubmit ? (
         <form className="sub-form" onSubmit={submit}>
           <label className="sr-only" htmlFor={`${p}-u`}>결과물 링크(https)</label>
-          <input id={`${p}-u`} type="url" inputMode="url" placeholder="https://" maxLength={2000} value={url} onChange={(e) => setUrl(e.target.value)} />
-          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !url.trim()}>{items?.length ? "다시 내기" : "제출"}</button>
+          <input id={`${p}-u`} type="url" inputMode="url" placeholder="https://" maxLength={2000} value={flow ? flow.link : url} readOnly={!!flow} data-demo-target="sub-input" onChange={(e) => setUrl(e.target.value)} />
+          <button type="submit" className="btn btn-primary btn-sm" data-demo-target="sub-submit" disabled={busy || !(flow ? flow.link : url).trim()}>{items?.length ? "다시 내기" : "제출"}</button>
         </form>
       ) : !actions.demo && <p className="small muted">결과물은 담당자나 팀장이 낼 수 있어요.</p>}
       {msg && <p className="small station-msg" role="status">{msg}</p>}
       {items && items.length > 0 && (
-        <ol className="sub-list">
+        <ol className="sub-list" data-demo-target="sub-history">
           {items.map((x) => (
             <li key={x.id}>
               <a className="link sub-url" href={x.url} target="_blank" rel="noopener noreferrer nofollow">{x.url}<span className="sr-only"> (새 창)</span></a>

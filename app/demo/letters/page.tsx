@@ -8,6 +8,8 @@ import { ScreenState } from "@/components/ScreenState";
 import { StatusFigure } from "@/components/Saida";
 import { MOCK_MY_NUDGES, MOCK_RECEIVED_LETTERS, MOCK_SENT_LETTERS } from "@/lib/mock/data";
 import { formatDateTime } from "@/lib/format";
+import { useDemoScene } from "@/lib/client/demo-scene";
+import { DEMO_LETTER } from "@/lib/demo/scenario";
 
 type Tab = "received" | "sent" | "nudges";
 
@@ -20,6 +22,8 @@ const TABS: { value: Tab; label: string }[] = [
 export default function LettersPage() {
   const [tab, setTab] = useState<Tab>("received");
   const [openOriginal, setOpenOriginal] = useState<Record<string, boolean>>({});
+  const scene = useDemoScene();
+  const sent = !!scene?.flow.letter.sent; // /demo 따라 보는 시연(P13): 하늘이 보낸 편지를 받는 사람(이도윤) 시점으로
 
   return (
     <>
@@ -27,6 +31,16 @@ export default function LettersPage() {
       <div className="page-actions">
         <Link href="/demo/letters/new" className="btn btn-primary">마음의 편지 쓰기</Link>
       </div>
+      {sent && (
+        <Card>
+          <div className="received-demo" data-demo-target="received-letter">
+            <p className="small muted">받는 사람 시점(예시): 이도윤의 편지함</p>
+            <p className="letter-from"><strong>사이다</strong>가 전해요 <Badge>나에게</Badge></p>
+            <p>{DEMO_LETTER.softened}</p>
+            <p className="muted small"><Meta items={["보낸 사람 익명", "원문은 보낸 사람만 볼 수 있어요", "읽음 여부는 기록하지 않아요"]} /></p>
+          </div>
+        </Card>
+      )}
       <ScreenState emptyTitle="편지함이 비어 있어요" emptyDesc="받은 편지, 보낸 편지, 의견 요청이 여기에 모여요.">
         <div className="tabs" role="tablist" aria-label="편지함">
           {TABS.map((t) => (

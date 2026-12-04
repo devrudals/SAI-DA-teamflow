@@ -94,7 +94,7 @@ export function ReviewCards({ teamId, members, refreshKey, onChanged, onSaid, de
           <p className="chat-card-line">새 업무·결정·담당자·마감·완료는 확인한 뒤에 팀 현황에 들어가요. 주제와 논의 흐름은 이미 정리해 뒀어요.</p>
           {quick.length > 0 && (
             <div className="btn-row">
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={approveQuick}>한 번에 반영 <span className="num">({quick.length}개)</span></button>
+              <button type="button" className="btn btn-primary btn-sm" data-demo-target="review-quick" disabled={busy} onClick={approveQuick}>한 번에 반영 <span className="num">({quick.length}개)</span></button>
               <span className="small muted">겹치는 업무나 빈칸이 없는 후보만이에요.</span>
             </div>
           )}
@@ -178,7 +178,7 @@ function TaskCard({ e, members, busy, decide }: { e: Ex; members: BoardMember[];
         {typeof c.requirements === "string" && c.requirements && <p className="chat-card-line">수행 조건: {c.requirements}</p>}
         {blanks.length > 0 && <p className="small muted">빈칸: {blanks.join(", ")}. 반영하면 {"'확인 필요'"}로 남아요.</p>}
         {best ? (
-          <div className="review-match">
+          <div className="review-match" data-demo-target="review-match">
             <p className="small"><GitCompareArrows aria-hidden="true" className="inline-icon" /> 가장 비슷한 업무 <strong>{best.title}</strong> <span className="num">유사도 {best.score.toFixed(2)}</span> 겹칠 수 있어요. 이 업무에 반영할 칸을 골라 주세요.</p>
             <div className="chip-group" role="group" aria-label="반영할 칸">
               {(Object.keys(FIELD) as Field[]).map((f) => {
@@ -203,7 +203,7 @@ function TaskCard({ e, members, busy, decide }: { e: Ex; members: BoardMember[];
             </>
           ) : (
             <>
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy || !e.canDecide} onClick={() => decide(path, { decision: "approve", target })}>반영</button>
+              <button type="button" className="btn btn-primary btn-sm" data-demo-target="review-approve" disabled={busy || !e.canDecide} onClick={() => decide(path, { decision: "approve", target })}>반영</button>
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !e.canDecide} onClick={() => setEditing(true)}>고쳐서 반영</button>
               {best && <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !e.canDecide} onClick={() => decide(path, { decision: "approve", target: { mode: "new" } })}>새 업무로</button>}
               <button type="button" className="btn btn-ghost btn-sm" disabled={busy || !e.canDecide} onClick={() => decide(path, { decision: "reject" })}>무시</button>

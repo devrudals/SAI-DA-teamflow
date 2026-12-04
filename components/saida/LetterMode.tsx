@@ -52,7 +52,7 @@ export function LetterBar({ members, recipient, setRecipient, anonymous, setAnon
         <span className="small muted">받는 사람</span>
         {others.map((m) => (
           <button key={m.userId} type="button" className={`chip chip-sm ${on({ type: "member", memberId: m.userId }) ? "is-on" : ""}`} aria-pressed={on({ type: "member", memberId: m.userId })}
-            onClick={() => setRecipient({ type: "member", memberId: m.userId })}>{m.name ?? "닉네임 없음"}</button>
+            data-demo-target={`to-${m.userId}`} onClick={() => setRecipient({ type: "member", memberId: m.userId })}>{m.name ?? "닉네임 없음"}</button>
         ))}
         <button type="button" className={`chip chip-sm ${on({ type: "team" }) ? "is-on" : ""}`} aria-pressed={on({ type: "team" })} onClick={() => setRecipient({ type: "team" })}>팀 전체</button>
         <button type="button" className={`chip chip-sm ${on({ type: "professor" }) ? "is-on" : ""}`} aria-pressed={on({ type: "professor" })} onClick={() => setRecipient({ type: "professor" })}>교수님께 보낼 글</button>
@@ -73,13 +73,16 @@ export function LetterBar({ members, recipient, setRecipient, anonymous, setAnon
 }
 
 // 순화안 카드
-export function LetterCard({ draft, members, demo, tone = "soft", onChange, onSent, onHeld }: {
+export function LetterCard({ draft, members, demo, tone = "soft", demoConfirm, onDemoConfirm, onChange, onSent, onHeld }: {
   draft: LetterDraft; members: BoardMember[]; demo: boolean; tone?: Tone;
+  demoConfirm?: boolean; onDemoConfirm?: () => void; // /demo 따라 보는 시연: '한 번 더 확인'을 단계 상태로(P13)
   onChange: (d: LetterDraft) => void; onSent: (d: LetterDraft) => void; onHeld: () => void;
 }) {
   const [softened, setSoftened] = useState(draft.softened ?? "");
   const [riskAck, setRiskAck] = useState(!draft.risk.flagged);
-  const [confirm, setConfirm] = useState(false);
+  const [confirmLocal, setConfirmLocal] = useState(false);
+  const confirm = demoConfirm ?? confirmLocal;
+  const setConfirm = (v: boolean) => { if (v && onDemoConfirm) onDemoConfirm(); else setConfirmLocal(v); };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const others = members.filter((m) => !m.isMe);
@@ -147,7 +150,7 @@ export function LetterCard({ draft, members, demo, tone = "soft", onChange, onSe
 
         <p className="letter-h">바뀐 부분</p>
         {draft.changes.length === 0 ? <p className="small muted">바뀐 부분이 없어요.</p> : (
-          <ul className="changes small">{draft.changes.map((c, i) => <li key={i}><p><del>{c.from}</del> → <ins>{c.to}</ins></p><p className="muted">{c.reason}</p></li>)}</ul>
+          <ul className="changes small" data-demo-target="letter-changes">{draft.changes.map((c, i) => <li key={i}><p><del>{c.from}</del> → <ins>{c.to}</ins></p><p className="muted">{c.reason}</p></li>)}</ul>
         )}
         <p className="letter-h">그대로 지킨 요청</p>
         {draft.keptRequests.length === 0 ? <p className="small"><span className="missing">정보 없음</span></p> : <ul className="kept small">{draft.keptRequests.map((k) => <li key={k}>{k}</li>)}</ul>}
@@ -161,7 +164,7 @@ export function LetterCard({ draft, members, demo, tone = "soft", onChange, onSe
           })}
           <button type="button" className={`chip chip-sm ${draft.toTeam ? "is-on" : ""}`} aria-pressed={draft.toTeam} disabled={busy} onClick={() => patch({ recipient: { type: "team" } }, "팀 전체로 바꿨어요.")}>팀 전체</button>
         </div>
-        <label className="checkbox small">
+        <label className="checkbox small" data-demo-target="letter-anon">
           <input type="checkbox" checked={draft.anonymous} disabled={busy} onChange={(e) => patch({ anonymous: e.target.checked }, e.target.checked ? "익명으로 바꿨어요. 짐작할 수 있는 표현이 없는지 [다시 다듬기]로 확인해 보세요." : "실명으로 바꿨어요.")} />
           익명
         </label>
@@ -170,7 +173,7 @@ export function LetterCard({ draft, members, demo, tone = "soft", onChange, onSe
         {!confirm ? (
           <div className="btn-row">
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={resoften}>{busy ? "다듬는 중…" : `${TONE_LABEL[tone]} 다시 다듬기`}</button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={busy || edited || !softened.trim()} onClick={() => setConfirm(true)}>보내기</button>
+            <button type="button" className="btn btn-primary btn-sm" data-demo-target="letter-send" disabled={busy || edited || !softened.trim()} onClick={() => setConfirm(true)}>보내기</button>
             <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={hold}>보내지 않기</button>
           </div>
         ) : (
@@ -178,7 +181,7 @@ export function LetterCard({ draft, members, demo, tone = "soft", onChange, onSe
             <p><strong>{recipientLabel}</strong>에게 {draft.anonymous ? "익명으로" : "내 닉네임으로"} 이 순화본을 보낼까요?</p>
             <p className="small muted">보내면 되돌릴 수 없어요. 받는 사람이 읽었는지는 기록하지도 보여 주지도 않아요.</p>
             <div className="btn-row">
-              <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={send}>네, 보내기</button>
+              <button type="button" className="btn btn-primary btn-sm" data-demo-target="letter-confirm" disabled={busy} onClick={send}>네, 보내기</button>
               <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setConfirm(false)}>취소</button>
             </div>
           </div>
@@ -215,7 +218,7 @@ function ToneChips({ tone, setTone }: { tone: Tone; setTone: (t: Tone) => void }
     <div className="chip-group" role="group" aria-label="말투">
       <span className="small muted">말투</span>
       {(Object.keys(TONE_LABEL) as Tone[]).map((t) => (
-        <button key={t} type="button" className={`chip chip-sm ${tone === t ? "is-on" : ""}`} aria-pressed={tone === t} onClick={() => setTone(t)}>{TONE_LABEL[t]}</button>
+        <button key={t} type="button" className={`chip chip-sm ${tone === t ? "is-on" : ""}`} data-demo-target={`tone-${t}`} aria-pressed={tone === t} onClick={() => setTone(t)}>{TONE_LABEL[t]}</button>
       ))}
     </div>
   );

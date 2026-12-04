@@ -62,7 +62,7 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
             const href = base + item.href;
             const active = isActive(pathname, href);
             return (
-              <Link key={item.href} href={href} className={`nav-item ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
+              <Link key={item.href} href={href} className={`nav-item ${active ? "is-active" : ""}`} data-demo-target={demo ? `nav-${item.href.slice(1)}` : undefined} aria-current={active ? "page" : undefined}>
                 <item.icon aria-hidden="true" className="nav-icon" />
                 <span>{item.label}</span>
               </Link>

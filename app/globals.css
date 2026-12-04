@@ -4682,3 +4682,130 @@ html.sheet-open body {
 .demo-banner:has(.demo-caption) {
   background: #fff3d4;
 }
+
+/* ── P13 따라 보는 시연(/demo): 진행 막대·가짜 커서 ── */
+.demo-progress {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 190px;
+}
+
+.demo-bar {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+
+.demo-bar-seg {
+  flex-basis: 0;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: rgb(16 77 57 / 14%);
+}
+
+.demo-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--deep-green);
+  transition: width 0.3s ease;
+}
+
+.demo-caption-sm {
+  flex: 1 1 260px;
+  font-weight: 700;
+  color: var(--deep-ink);
+}
+
+.demo-keys {
+  display: inline-flex;
+  gap: 10px;
+}
+
+.demo-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 10px 14px;
+  border-radius: var(--r-card);
+  background: #fff;
+  box-shadow: var(--glass-hi), 0 6px 18px -12px rgb(16 77 57 / 45%);
+  font-weight: 700;
+}
+
+.received-demo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.demo-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2147483000;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition-property: transform;
+  transition-timing-function: cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.demo-cursor-dot {
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(189 244 59 / 55%);
+  box-shadow: 0 0 0 2px rgb(16 77 57 / 55%);
+}
+
+.demo-cursor-arrow {
+  position: absolute;
+  left: -2px;
+  top: -2px;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 25%));
+}
+
+.demo-cursor-ripple {
+  position: absolute;
+  left: -14px;
+  top: -14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--soda-lime);
+  opacity: 0;
+}
+
+.demo-cursor-ripple.is-on {
+  animation: demo-ripple 0.45s ease-out;
+}
+
+@keyframes demo-ripple {
+  from { transform: scale(0.6); opacity: 1; }
+  to { transform: scale(2.4); opacity: 0; }
+}
+
+.demo-cursor-ghost {
+  position: absolute;
+  left: 18px;
+  top: 14px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 20px -10px rgb(16 77 57 / 55%);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--deep-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-cursor { transition: none; }
+  .demo-cursor-ripple.is-on { animation: none; }
+}

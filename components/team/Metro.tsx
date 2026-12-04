@@ -120,7 +120,7 @@ export function Metro({ metro, today, onSelect, highlight, changedLines, resourc
             const above = p.i % 2 === 0;
             const extra = s.kind === "task" ? `${s.assignee ? s.assignee.slice(-2) : "담당?"} ${s.due ? dday(s.due, today) : ""}`.trim() : "";
             return (
-              <g key={s.id} className={`metro-st ${highlight?.has(s.id) ? "is-new" : ""}`} onClick={() => onSelect?.(s)}>
+              <g key={s.id} className={`metro-st ${highlight?.has(s.id) ? "is-new" : ""}`} data-demo-target={`st-${s.ref.id}`} onClick={() => onSelect?.(s)}>
                 {highlight?.has(s.id) && <circle cx={p.x} cy={p.y} r="17" className="metro-glow" />}
                 <Glyph s={s} x={p.x} y={p.y} />
                 {(resourceCount?.get(s.id)?.length ?? 0) > 0 && <g><circle cx={p.x + 11} cy={p.y - 11} r={7} fill="#104d39" stroke="#fff" strokeWidth="1.5" /><text x={p.x + 11} y={p.y - 7.5} textAnchor="middle" className="metro-res">{resourceCount!.get(s.id)!.length}</text></g>}
@@ -141,7 +141,7 @@ export function Metro({ metro, today, onSelect, highlight, changedLines, resourc
             <ol>
               {l.stations.map((s) => (
                 <li key={s.id} className={`metro-vst k-${s.kind} ${highlight?.has(s.id) ? "is-new" : ""}`}>
-                  <button type="button" className="metro-vbtn" onClick={() => onSelect?.(s)}>
+                  <button type="button" className="metro-vbtn" data-demo-target={`st-${s.ref.id}`} onClick={() => onSelect?.(s)}>
                     <span className="metro-vglyph" aria-hidden="true">{STATION_GLYPH[s.kind]}</span>
                     <span className="metro-vtext">
                       <span className="metro-vmeta"><span>{md(s.day)}</span><span>{STATION_LABEL[s.kind]}</span>{s.kind === "task" && <span>{s.assignee ?? "담당 확인 필요"}</span>}{s.kind === "task" && s.due && <span className="num">{dday(s.due, today)}</span>}{(resourceCount?.get(s.id)?.length ?? 0) > 0 && <span>자료 {resourceCount!.get(s.id)!.length}</span>}{highlight?.has(s.id) && <span className="pill-new">새로 바뀜</span>}</span>

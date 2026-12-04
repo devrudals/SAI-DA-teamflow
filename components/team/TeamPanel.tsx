@@ -19,6 +19,7 @@ import { dDayLabel } from "@/lib/saida/brief";
 import { useSource } from "@/lib/client/source";
 import { useDemoScene } from "@/lib/client/demo-scene";
 import { DEMO_SUBMISSIONS, DEMO_TK01_SUBMISSION } from "@/lib/demo/board";
+import { SUBMIT_LINK } from "@/lib/demo/steps";
 
 const NOTICE_LABEL = { notice: "공지", deadline: "마감 리마인드", opinion_request: "전체 의견 요청" } as const;
 const STATUS_WORD = { planned: "예정", in_progress: "진행 중", done: "해결", needs_check: "확인 필요" } as const;
@@ -39,6 +40,17 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
   }, [demo]);
   const [selected, setSelected] = useState<string | null>(null);
   const [agenda, setAgenda] = useState(false);
+  // /demo 따라 보는 시연(P13): 보기 탭·열린 역은 단계 상태를 따른다(←로 돌아가도 같은 화면)
+  const flowView = scene?.flow.teamView;
+  const flowStation = scene?.flow.station;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 단계 상태가 바뀔 때만 맞춤
+    if (flowView) setView(flowView);
+  }, [flowView]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 단계 상태가 바뀔 때만 맞춤
+    if (scene) setSelected(flowStation ?? null);
+  }, [flowStation, scene ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const metro = useMemo(() => buildMetro(board, today), [board, today]);
   const attached = useMemo(() => attachResources(metro, board.resources ?? []), [metro, board.resources]);
@@ -63,7 +75,9 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
     };
     return {
       demo,
-      demoSubmissions: demo ? (scene?.submitted ? { ...DEMO_SUBMISSIONS, "TK-01": [DEMO_TK01_SUBMISSION] } : DEMO_SUBMISSIONS) : undefined,
+      // 시연에서 낸 링크는 하늘이 입력칸에 쓴 그 링크(SUBMIT_LINK)로 이력에 보인다
+      demoSubmissions: demo ? (scene?.submitted ? { ...DEMO_SUBMISSIONS, "TK-01": [{ ...DEMO_TK01_SUBMISSION, url: SUBMIT_LINK }] } : DEMO_SUBMISSIONS) : undefined,
+      demoFlow: scene ? { link: scene.live?.field === "sub" ? scene.live.value : scene.flow.subLink, submit: () => scene.tryFx("submit") } : undefined,
       edit: (body) => call(`/api/teams/${board.teamId}/items`, json("PATCH", body)),
       revert: (entity, id) => call(`/api/teams/${board.teamId}/revert`, json("POST", { entity, id })),
       changeDecision: (decisionId, content) => call(`/api/teams/${board.teamId}/items`, json("POST", { decisionId, content })),
@@ -75,6 +89,7 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
       refresh: async () => { await onChanged?.(); },
     };
   }, [board.teamId, demo, onChanged, scene]);
+
 
   const station: Station | null = selected ? metro.lines.flatMap((l) => l.stations).find((s) => s.id === selected) ?? null : null;
   const line = station ? metro.lines.find((l) => l.stations.some((s) => s.id === station.id)) ?? null : null;
@@ -115,7 +130,7 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
     <div className="board-block">
       <div className="view-tabs" role="tablist" aria-label="팀 현황 보기">
         {([["metro", "주제별 노선도"], ["people", "사람별"], ["resources", `대화 속 자료 ${board.resources?.length ?? 0}`]] as const).map(([k, l]) => (
-          <button key={k} type="button" role="tab" id={`vt-${k}`} aria-controls={`vp-${k}`} aria-selected={view === k} tabIndex={view === k ? 0 : -1} className={`view-tab ${view === k ? "is-on" : ""}`}
+          <button key={k} type="button" role="tab" id={`vt-${k}`} data-demo-target={`tab-${k}`} aria-controls={`vp-${k}`} aria-selected={view === k} tabIndex={view === k ? 0 : -1} className={`view-tab ${view === k ? "is-on" : ""}`}
             onClick={() => setView(k)}
             onKeyDown={(e) => {
               const order: View[] = ["metro", "people", "resources"];
@@ -295,7 +310,7 @@ function TodoRow({ t, today, fresh, justApproved = false, onOpen }: { t: BoardTa
     <li className={`todo-row ${fresh ? "is-new" : ""}`}>
       <span className={`dday ${label === "오늘" || label.startsWith("D+") ? "is-urgent" : ""}`}>{label}</span>
       <button type="button" className="todo-title link-button" onClick={onOpen}>{t.title}</button>
-      {justApproved && <span className="pill-approved">방금 승인</span>}
+      {justApproved && <span className="pill-approved" data-demo-target="just-approved">방금 승인</span>}
       <span className="todo-who small">
         {t.status === "needs_check" || !t.assignee ? <Missing kind="check" /> : null}
         {t.assignee ? <span className="initial" title={t.assignee.name} aria-hidden="true">{initial(t.assignee.name)}</span>
@@ -312,7 +327,7 @@ function PeopleView({ board, today, onOpen }: { board: Board; today: string; onO
   return (
     <div className="people">
       <p className="small muted">맡은 일, 낸 결과물처럼 행동만 기록해요. 대화량·접속 기록은 세지 않고 점수나 순위도 매기지 않아요. 결정 확인 수는 내 것만 보여요.</p>
-      <ul className="people-list">
+      <ul className="people-list" data-demo-target="people-list">
         {rows.map((r) => (
           <li key={r.userId ?? "none"} className="person">
             <p className="person-head">
@@ -407,10 +422,10 @@ function PendingNote({ board, base }: { board: Board; base: string }) {
   const n = board.pending ?? 0;
   if (!n) return null;
   return (
-    <p className="pending-note small" role="status">
+    <p className="pending-note small" role="status" data-demo-target="pending-note">
       <span>반영 대기 <b className="num">{n}</b>개</span>
       <span className="muted">승인하기 전에는 팀 현황에 나오지 않아요.</span>
-      <Link className="link" href={`${base}/home?review=1`}>확인하기</Link>
+      <Link className="link" href={`${base}/home?review=1`} data-demo-target="pending-go">확인하기</Link>
     </p>
   );
 }

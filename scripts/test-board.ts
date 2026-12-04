@@ -5,6 +5,7 @@ import { briefLine, myOpenTasks, weekReply, type MyNudge } from "../lib/saida/br
 import { DEMO_BOARD, DEMO_ME_ID, DEMO_NUDGES, DEMO_TODAY } from "../lib/demo/board.ts";
 import { buildMetro, stationText, stressBoard } from "../lib/model/metro.ts";
 import { DEMO_BOARD_BEFORE, DEMO_LETTER, DEMO_REVIEW_ITEMS, DEMO_START, LAST_SCENE, SCENES, demoBoard } from "../lib/demo/scenario.ts";
+import { AUTO_DWELL_MS, CHAPTERS, FLOW_START, SCENE_TO_STEP, STEPS, STEP_COUNT, flowAt, stepForFx } from "../lib/demo/steps.ts";
 import { attachResources, changedStations, extractResources, initial, meetingAgenda, peopleView, periodView } from "../lib/model/team-view.ts";
 
 const tests: [string, () => void][] = [];
@@ -215,6 +216,41 @@ t("/demo 시연: 장면 8개(0~7), 건네기 전엔 예전 항목만, 반영 대
   assert.deepEqual(s5.acks!["D-05"], { total: 5, acked: 4, mine: true });
   assert.equal(DEMO_BOARD.acks!["D-05"].acked, 3, "원본 예시 데이터는 바뀌지 않음");
   assert.ok(DEMO_LETTER.softened!.includes("내일까지") && !DEMO_LETTER.risk.flagged);
+});
+
+// ── P13 따라 보는 시연: 단계 목록 ──
+t("시연 단계: 20단계·7장 순서대로, 단계마다 자막·대표 대상, /tour 장면 번호는 그 장의 첫 단계", () => {
+  assert.equal(STEP_COUNT, 20);
+  assert.deepEqual([...new Set(STEPS.map((x) => x.chapter))], [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(CHAPTERS.length, 7);
+  assert.ok(STEPS.every((x) => x.caption.length > 5 && x.acts.length > 0 && (x.action === "wait" || x.target)));
+  assert.equal(new Set(STEPS.map((x) => x.id)).size, 20);
+  for (const n of Object.values(SCENE_TO_STEP)) assert.ok(n >= 1 && n <= 20);
+  assert.equal(STEPS[SCENE_TO_STEP[3] - 1].id, "compare");
+  assert.ok(AUTO_DWELL_MS < 210_000, `자동 재생 대기 ${AUTO_DWELL_MS}ms`);
+});
+t("시연 상태는 1~n단계를 적용한 결과: 다시 계산해도 같고, 앞 단계 + 그 단계 행동 전부 = 다음 단계", () => {
+  for (let n = 1; n <= STEP_COUNT; n++) {
+    assert.equal(JSON.stringify(flowAt(n)), JSON.stringify(flowAt(n)));
+    if (n < STEP_COUNT) assert.equal(JSON.stringify(flowAt(n, STEPS[n].acts.length)), JSON.stringify(flowAt(n + 1)));
+  }
+  assert.deepEqual(flowAt(0), FLOW_START);
+});
+t("시연 흐름: 승인 전에는 반영 안 됨 → 끝나면 제출·끝남·결정 확인·편지 전달·끝 카드, 화면 이동", () => {
+  assert.deepEqual(flowAt(6).reviews, {});
+  assert.equal(flowAt(7).reviews["DX-1"]?.action, "approve");
+  assert.deepEqual(flowAt(7).reviews["DX-1"]?.fields, ["due", "requirements"]); // 제목은 기본으로 바꾸지 않음
+  assert.equal(flowAt(9).station, "t:TK-01");
+  assert.equal(flowAt(10).submitted && !flowAt(10).markedDone, true); // 제출해도 끝남은 자동이 아님
+  const end = flowAt(20);
+  assert.ok(end.submitted && end.markedDone && end.acked && end.asked && end.letter.sent && end.done);
+  assert.deepEqual(STEPS.map((_, i) => flowAt(i + 1).page), ["home", "home", "home", "team", "home", "home", "home", "home", "team", "team", "home", "home", "home", "home", "home", "home", "home", "letters", "team", "home"]);
+  assert.equal(flowAt(19).teamView, "people");
+});
+t("마우스로 시연 버튼을 누르면 다음 단계가 그 동작일 때만 넘어감", () => {
+  assert.equal(stepForFx("review", 6), 7);
+  assert.equal(stepForFx("review", 3), null);
+  assert.equal(stepForFx("send", 16), 17);
 });
 
 let pass = 0;
