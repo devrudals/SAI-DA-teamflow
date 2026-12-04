@@ -39,7 +39,7 @@ export function splitStatements(sqlText: string): string[] {
 export const EXPECTED_TABLES = [
   "users", "kakao_tokens", "teams", "team_members", "uploads", "chat_messages", "extractions",
   "tasks", "decisions", "proposals", "letters", "notices", "nudges", "notification_log", "agent_traces", "segment_docs",
-  "upload_batches", "topics", "topic_notes", "clarifications", "change_log", "decision_acks",
+  "upload_batches", "topics", "topic_notes", "clarifications", "change_log", "decision_acks", "ai_runs", "task_submissions",
 ];
 
 // 읽음 기록으로 보이는 컬럼 이름(어느 테이블에도 있으면 안 됨)

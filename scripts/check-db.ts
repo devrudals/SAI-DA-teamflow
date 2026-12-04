@@ -116,16 +116,29 @@ try {
   await client.query("DELETE FROM team_members WHERE team_id = $1 AND user_id = $2", [team.id, b.id]);
   const { rows: [ak] } = await client.query("SELECT count(*)::int AS n FROM decision_acks WHERE decision_id = $1", [dc.id]);
   check("팀에서 나가면 결정 확인도 삭제", ak.n === 0);
+  // 결과물 제출(task_submissions, P9-DB): 다시 내면 쌓임, 링크·늦은 분 값 제한, 다른 팀 업무에는 못 냄, 제출자 탈퇴해도 이력은 남음
+  const { rows: [tk] } = await client.query("INSERT INTO tasks (team_id, title, requirements, description) VALUES ($1, '제출 테스트', '표 2개 이상', '설명') RETURNING id, requirements", [team.id]);
+  check("업무 수행 조건·설명 저장", tk.requirements === "표 2개 이상");
+  await client.query("INSERT INTO task_submissions (team_id, task_id, submitted_by, url) VALUES ($1, $2, $3, 'https://example.com/v1')", [team.id, tk.id, a.id]);
+  await client.query("INSERT INTO task_submissions (team_id, task_id, submitted_by, url, late_minutes) VALUES ($1, $2, $3, 'https://example.com/v2', 30)", [team.id, tk.id, a.id]);
+  const { rows: subs } = await client.query("SELECT late_minutes, submitted_at IS NOT NULL AS has_time FROM task_submissions WHERE task_id = $1 ORDER BY late_minutes", [tk.id]);
+  check("다시 제출하면 이력으로 쌓임(기본 늦은 분 0, 서버 시각)", subs.length === 2 && subs[0].late_minutes === 0 && subs.every((s) => s.has_time));
+  await expectError("제출 링크는 http(s)만", "23514", "INSERT INTO task_submissions (team_id, task_id, url) VALUES ($1, $2, 'javascript:alert(1)')", [team.id, tk.id]);
+  await expectError("늦은 분 음수 거부", "23514", "INSERT INTO task_submissions (team_id, task_id, url, late_minutes) VALUES ($1, $2, 'https://example.com', -1)", [team.id, tk.id]);
+  await expectError("다른 팀 업무에는 제출 안 됨", "23503", "INSERT INTO task_submissions (team_id, task_id, url) VALUES ($1, $2, 'https://example.com')", [team2.id, tk.id]);
+
   // 삭제 연쇄(이 트랜잭션에서 만든 테스트 행만 지움)
   await client.query("DELETE FROM users WHERE id = $1", [a.id]);
+  const { rows: [sb] } = await client.query("SELECT count(*)::int AS n, count(submitted_by)::int AS who FROM task_submissions WHERE task_id = $1", [tk.id]);
+  check("제출자 탈퇴 시 제출 이력은 남고 제출자만 비움", sb.n === 2 && sb.who === 0);
   const { rows: [l] } = await client.query("SELECT count(*)::int AS n FROM letters WHERE team_id = $1", [team.id]);
   check("보낸 사람 탈퇴 시 편지(원문)도 삭제", l.n === 0);
   await client.query("DELETE FROM teams WHERE id = $1", [team.id]);
   const { rows: [left] } = await client.query(
-    "SELECT (SELECT count(*) FROM team_members WHERE team_id = $1) + (SELECT count(*) FROM chat_messages WHERE team_id = $1) + (SELECT count(*) FROM extractions WHERE team_id = $1) AS n",
+    "SELECT (SELECT count(*) FROM team_members WHERE team_id = $1) + (SELECT count(*) FROM chat_messages WHERE team_id = $1) + (SELECT count(*) FROM extractions WHERE team_id = $1) + (SELECT count(*) FROM task_submissions WHERE team_id = $1) AS n",
     [team.id],
   );
-  check("팀 삭제 시 구성원·메시지·후보도 삭제", Number(left.n) === 0);
+  check("팀 삭제 시 구성원·메시지·후보·제출도 삭제",Number(left.n) === 0);
 
   await client.query("ROLLBACK");
 

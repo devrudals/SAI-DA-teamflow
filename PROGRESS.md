@@ -34,7 +34,7 @@
 | P2 ① 수정 + P1 ③ | 체크포인트 1 완료(커밋 106160d). 이후 사용자 요청으로 체크포인트에서 멈추지 않고 끝까지 진행 | 2026-12-01 |
 | 14- 리디자인 v2 | P1~P7로 계획 교체(기존 R2~R6 대체, R1 결과는 유지). 설계: `docs/SAIDA_리디자인_v2_설계.md` | 2026-12-01 |
 | B안 통합 | B안(`../SAI_DA`, Express·React) 일부를 이 저장소 구조(TypeScript·Next.js·`db/schema.sql`)에 맞춰 다시 써서 흡수. B 코드는 읽기만(수정·그대로 복사 금지). **진행 순서: P9-DB → P8 → P9 → P10(선택) → P11**. 반영 규칙은 CLAUDE.md '3차 결정' | 2026-12-04 |
-| P9-DB | (1) 대기 — P9에 필요한 DB 변경(수행 조건·결과물 제출) 먼저, 마이그레이션 SQL은 실행 전 사용자에게 보여 줌 | — |
+| P9-DB | (1) 완료 — `tasks.requirements`·`description`, `task_submissions`(재제출은 쌓아 이력) DB 반영, db:check 60/60 | 2026-12-04 |
 | P8 | (2) 대기 — 반영 규칙(후보 → 비교 → 승인): 주제·논의 흐름만 바로 반영, 새 업무·담당자·마감·결정·미결정·해결됨은 승인 후 | — |
 | P9 | (3) 대기 — 수행 조건·결과물 제출 | — |
 | P10 | (4) 대기(선택) — 참여 기록·편지 옵션 | — |
@@ -911,3 +911,12 @@ Claude Code가 P1~P3과 P4 ①까지 했고, **P4 ②부터 Kiro가 이어받는
 **성공한 테스트**: 위 전부, lint·typecheck·build
 **확인하지 못한 항목**: 배포 주소에서의 동작(사용자가 배포), 실제 카카오 계정으로 「나에게 보내기」 링크 열림(웹 도메인 등록 뒤), 에이전트 4번 질문의 정상 답(30초 상한 — 유료·빠른 모델이면 될 가능성, 상한은 사용자 결정 값이라 그대로 둠), VoiceOver 실제 낭독, 휴대폰 실기기
 **남은 일**: 휴대폰·윈도우 카톡 TXT 파서(표본 대기), 배포(README '사이:다 배포 절차' 체크리스트), 기획서(PDF) 문구 고치기, /tour 문제 문구를 기획서 2.2와 맞추기(A47), `tests/fixtures/kakao-mac-a.csv` 10번째 줄의 짧은 일상 문장 하나가 실제 대화의 한 줄과 글자가 같음(이미 공개 저장소에 있는 가상 표본, 공개용 시연 파일에서는 바꿈 — 필요하면 표본 문장도 바꾸기)
+
+## B안 통합 기록 (2026-12-04~)
+
+### P9-DB 수행 조건·결과물 제출 DB — 완료
+**만든 것**(`db/schema.sql` 끝, 사용자 허락 후 `npm run db:init`): `tasks`에 `requirements`·`description`(각 2000자 이하, 비면 '정보 없음'), 유일 인덱스 `tasks_id_team_uniq (id, team_id)`, 새 표 `task_submissions`(id, team_id, task_id, submitted_by, url, submitted_at = 서버 now(), late_minutes 기본 0). 참고: B안 `003_supabase_storage.sql`의 `task_submission_links`를 이 저장소 구조로 다시 씀
+- B안과 다른 점: `team_id` + (task_id, team_id) 복합 외래 키로 다른 팀 업무 제출을 DB에서 막음, `is_late` 대신 `late_minutes`(계산은 P9 서버), `created_at` 뺌
+- 정한 값: 재제출은 행을 지우지 않고 쌓음(최신 = submitted_at 가장 늦은 행), 제출자 탈퇴 시 이력 남기고 `submitted_by`만 NULL, 링크는 http(s)만·2048자 이하, 업무·팀 삭제 시 함께 삭제
+**성공한 테스트**: db:init(문장 99개 한 트랜잭션, 지우는 문장 0, `task_submissions` 새로 만듦), db:check 60/60(새 7개: 수행 조건 저장·재제출 쌓임·http(s)만·늦은 분 음수 거부·다른 팀 업무 거부·제출자 탈퇴 시 이력 유지·팀 삭제 시 제출 삭제, 모두 ROLLBACK), typecheck
+**확인하지 못한 항목**: 제출 API·화면·늦은 분 계산(P9에서)

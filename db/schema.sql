@@ -413,3 +413,48 @@ CREATE TABLE IF NOT EXISTS decision_acks (
   FOREIGN KEY (team_id, user_id) REFERENCES team_members(team_id, user_id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS decision_acks_team_idx ON decision_acks (team_id, decision_id);
+
+-- ── 실제 데이터 정리 개선(A54~): 담당자로 나온 대화 속 이름(아직 팀원과 연결 안 됨). 사람이 그 이름을 팀원에 연결하면 담당자가 채워진다.
+-- 추측 연결은 하지 않는다(연결은 사람이 고른 aliases만). 연결되면 이 값은 기록으로만 남는다.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignee_alias text CHECK (assignee_alias IS NULL OR char_length(assignee_alias) BETWEEN 1 AND 50);
+
+-- 정리 실행 기록(A55): [주제 다시 묶기]·[이 대화 다시 정리하기]가 바꾼 것을 한 번에 되돌리려고 묶는다. 바뀐 기록은 change_log.run_id로 잇는다.
+CREATE TABLE IF NOT EXISTS ai_runs (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id      uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  kind         text NOT NULL CHECK (kind IN ('regroup', 'reanalyze')),
+  upload_id    uuid REFERENCES uploads(id) ON DELETE SET NULL,   -- 다시 정리: 다시 정리한 원래 업로드
+  new_upload_id uuid REFERENCES uploads(id) ON DELETE SET NULL,  -- 다시 정리: 새로 만든 정리용 업로드
+  summary      jsonb NOT NULL DEFAULT '{}',
+  created_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  reverted_at  timestamptz,
+  reverted_by  uuid REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS ai_runs_team_idx ON ai_runs (team_id, created_at DESC);
+ALTER TABLE change_log ADD COLUMN IF NOT EXISTS run_id uuid REFERENCES ai_runs(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS change_log_run_idx ON change_log (run_id);
+-- 다시 정리용 업로드: 원래 업로드의 메시지를 다시 분석한다(파일은 다시 받지 않음)
+ALTER TABLE uploads ADD COLUMN IF NOT EXISTS reanalysis_of uuid REFERENCES uploads(id) ON DELETE SET NULL;
+
+-- ── B안 통합 P9-DB(2026-12-04): 업무 수행 조건·설명, 결과물 제출 ──
+-- 수행 조건(requirements)·설명(description)은 사람이 적는 글. 비어 있으면 '정보 없음'으로 보여 준다.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS requirements text CHECK (requirements IS NULL OR char_length(requirements) <= 2000);
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS description text CHECK (description IS NULL OR char_length(description) <= 2000);
+-- 제출이 업무와 같은 팀인지 DB에서 막으려고 (id, team_id) 쌍을 유일 인덱스로 둔다(id가 이미 유일하므로 데이터에는 영향 없음)
+CREATE UNIQUE INDEX IF NOT EXISTS tasks_id_team_uniq ON tasks (id, team_id);
+-- 결과물 제출(링크만, 파일은 받지 않음). 다시 제출하면 행을 지우지 않고 쌓아 이력으로 쓴다(최신 = submitted_at이 가장 늦은 행).
+-- submitted_at은 서버 시각(now()), late_minutes는 마감보다 늦은 분(정시·마감 없음이면 0, 서버가 계산).
+-- 제출한 사람이 탈퇴하면 이력은 남기고 제출자만 비운다. 업무·팀이 지워지면 함께 지워진다.
+CREATE TABLE IF NOT EXISTS task_submissions (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  team_id       uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  task_id       uuid NOT NULL,
+  submitted_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  url           text NOT NULL CHECK (char_length(url) BETWEEN 1 AND 2048 AND url ~* '^https?://'),
+  submitted_at  timestamptz NOT NULL DEFAULT now(),
+  late_minutes  integer NOT NULL DEFAULT 0 CHECK (late_minutes >= 0),
+  FOREIGN KEY (task_id, team_id) REFERENCES tasks(id, team_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS task_submissions_task_idx ON task_submissions (task_id, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS task_submissions_team_idx ON task_submissions (team_id, submitted_at DESC);
