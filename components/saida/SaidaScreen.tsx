@@ -6,7 +6,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUp, Bell, Repeat, Shuffle, CalendarCheck, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Bell, Repeat, Shuffle, CalendarCheck, FileCheck2, FileUp, HeartHandshake, MessageCircleQuestion, Paperclip, Volume2, VolumeX } from "lucide-react";
 import { LiveSaida } from "@/components/saida/LiveSaida";
 import { api, json } from "@/lib/client/teams";
 import { armSound, play, setSoundOn, soundOn } from "@/lib/client/sound";
@@ -14,13 +14,14 @@ import { moodFor } from "@/lib/saida/mood";
 import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
-import { ReviewCards } from "@/components/saida/ReviewCards";
+import { ReviewCards, type Ex } from "@/components/saida/ReviewCards";
 import { DEMO_LETTER_TEXT, LetterBar, LetterCard, ProfessorCard, makeDraft, type LetterDraft, type ProfessorDraft, type Recipient, type Tone } from "@/components/saida/LetterMode";
 import { DemoReplay } from "@/components/saida/DemoReplay";
-import { AckBlock, type BoardActions } from "@/components/team/StationDetail";
+import { AckBlock, SubmissionBadge, type BoardActions } from "@/components/team/StationDetail";
+import { Meta, StatusBadge } from "@/components/ui";
 import { looseCount, regroup, regroupText, revertRun } from "@/components/team/OrganizeTools";
 import { useDemoScene } from "@/lib/client/demo-scene";
-import { DEMO_LETTER, DEMO_REPLAY, DEMO_SUMMARY, LAST_SCENE } from "@/lib/demo/scenario";
+import { DEMO_LETTER, DEMO_REPLAY, DEMO_REVIEW_ITEMS, DEMO_SUMMARY, LAST_SCENE } from "@/lib/demo/scenario";
 import type { Board, Clarification } from "@/lib/model/board";
 import { ErrorCard, LoadingCard, NoTeamCard, SignInCard, TeamPicker } from "@/components/RealState";
 import { rememberSince, useBoard, useMine, useSource, useToday } from "@/lib/client/source";
@@ -315,7 +316,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   const demoSummary = useCallback(() => {
     setItems((prev) => {
       if (prev.some((i) => i.upload === DEMO_SUMMARY.uploadId)) return prev;
-      const next = [...prev, { id: `${Date.now()}-g`, role: "saida" as const, text: `주제 ${DEMO_SUMMARY.topics}개를 정리했어요. 해결 ${DEMO_SUMMARY.resolved}개, 확인 필요 ${DEMO_SUMMARY.checks}개예요. (예시)`, upload: DEMO_SUMMARY.uploadId }];
+      const next = [...prev, { id: `${Date.now()}-g`, role: "saida" as const, text: `주제 ${DEMO_SUMMARY.topics}개를 정리했어요. 반영 대기 ${DEMO_SUMMARY.pending}개를 확인해 주세요. 주제와 논의 흐름만 바로 정리했고, 업무·변경은 승인한 뒤에 팀 현황에 들어가요. (예시)`, upload: DEMO_SUMMARY.uploadId }];
       keep(key, next);
       return next;
     });
@@ -334,7 +335,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     const n = scene.scene;
     if (n === 1) setGiving(true);
     if (n >= 2) { demoSummary(); setGiving(false); }
-    if (n === 5 && !letterOn) {
+    if (n === 6 && !letterOn) {
       setLetterOn(true);
       setLetterTo({ type: "member", memberId: "m3" });
       setLetterItems([{ id: "L-demo-1", kind: "mine", text: DEMO_LETTER_TEXT }, { id: "L-demo-2", kind: "note", text: "(예시) 저장해 둔 순화 결과예요. 받는 사람·익명을 확인하고 [보내기]를 눌러 보세요." }, { id: "L-demo-3", kind: "card", draft: { ...DEMO_LETTER } }]);
@@ -353,11 +354,11 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     },
   };
   const demoActions: BoardActions | null = scene ? {
-    demo: false,
+    demo: true,
     edit: async () => "예시 화면에서는 저장하지 않아요.",
     revert: async () => "예시 화면에서는 저장하지 않아요.",
     changeDecision: async () => "예시 화면에서는 저장하지 않아요.",
-    ack: async (id, on) => { scene.ack(id, on); if (on && scene.scene === 4) window.setTimeout(() => scene.goto(5), 1200); return null; },
+    ack: async (id, on) => { scene.ack(id, on); if (on && scene.scene === 5) window.setTimeout(() => scene.goto(6), 1200); return null; },
   } : null;
 
   // 대화가 비면 사이다가 무대 가운데에 크게, 대화가 시작되면 위쪽 작은 아바타로(설계 §4.1)
@@ -484,7 +485,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
                   <a className="btn btn-ghost btn-sm" href="/demo/sample-team-chat.csv" download>예시 파일 내려받기</a>
                 </div>
               </div>
-            ) : <p className="chat-msg chat-saida">(예시) 예시 파일을 정리한 결과가 오른쪽 팀 현황에 반영됐어요. 바뀐 곳은 반짝 표시돼요.</p>
+            ) : <p className="chat-msg chat-saida">(예시) 주제와 논의 흐름만 오른쪽 팀 현황에 바로 정리했어요. 새 업무·변경은 반영 대기에서 확인한 뒤에 들어가요.</p>
           ) : file ? (
             <GiveFlow key={file.n} teamId={board.teamId} file={file.f} members={board.members} iConsented={iConsented} onBusy={setBusy} onFailed={setGiveFailed}
               onDone={onDone} onBoardChanged={onBoardChanged} onTeamChanged={onTeamChanged} />
@@ -505,7 +506,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             <p>카톡 알림을 받지 않고 있어서 리마인드는 이 화면과 편지함으로만 와요. <Link className="link" href={`${base}/settings`}>알림 설정</Link></p>
           </li>
         )}
-        {nudges.filter((n) => !scene || n.kind !== "decision_changed" || scene.scene >= 4).slice(0, 3).map((n) => {
+        {nudges.filter((n) => !scene || n.kind !== "decision_changed" || scene.scene >= 5).slice(0, 3).map((n) => {
           const ackId = n.kind === "decision_changed" ? (n.linkPath?.match(/station=d:([\w-]+)/)?.[1] ?? null) : null;
           const ack = ackId ? board.acks?.[ackId] : undefined;
           const Icon = n.kind === "opinion_request" ? MessageCircleQuestion : n.kind === "decision_changed" ? Repeat : Bell;
@@ -543,7 +544,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             {m.run && !demo && <button type="button" className="chip chip-sm chat-action" disabled={m.done} onClick={() => undoRun(m)}>{m.done ? "되돌렸어요" : "이번 다시 묶기 되돌리기"}</button>}
           </li>
         ))}
-        {scene?.scene === 2 && <li className="chat-msg chat-saida"><button type="button" className="chip chip-sm" onClick={() => scene.goto(3)}>확인 필요 {DEMO_SUMMARY.checks}개 답하기</button></li>}
+        {scene?.scene === 2 && <li className="chat-msg chat-saida"><button type="button" className="chip chip-sm" onClick={() => scene.goto(3)}>반영 대기 {DEMO_SUMMARY.pending}개 비교·승인하기</button></li>}
         {!demo && loose >= 3 && !items.some((i) => i.run && !i.done) && (
           <li className="chat-card">
             <span className="sr-only">사이다:</span>
@@ -557,11 +558,76 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
         )}
         {!demo && <ReviewCards teamId={board.teamId} members={board.members} refreshKey={board} onChanged={onBoardChanged}
           onSaid={(text, error) => { if (error) push({ role: "saida", text, error: true }); else if (/반영했어요/.test(text)) cheer("done"); }} />}
-        {questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }}
-          demoAnswer={scene ? (body) => {
-            scene.answer(q.id, body as { assigneeUserId?: string; due?: string; unknown?: true });
-            if (questions.length <= 1 && scene.scene === 3) window.setTimeout(() => scene.goto(4), 900);
-          } : undefined} />)}
+        {scene?.scene === 3 && (() => {
+          const pendingDemo = DEMO_REVIEW_ITEMS.filter((x) => !scene.reviews[x.id]);
+          if (pendingDemo.length === 0) {
+            return <li className="chat-msg chat-saida"><button type="button" className="chip chip-sm" onClick={() => scene.goto(4)}>결과물 제출 보러 가기</button></li>;
+          }
+          return (
+            <ReviewCards teamId={board.teamId} members={board.members} refreshKey={scene.reviews} onChanged={onBoardChanged}
+              onSaid={() => {}}
+              demo={{
+                extractions: pendingDemo as Ex[],
+                proposals: [],
+                onDecide: (_kind, id, body) => {
+                  const decision = body.decision === "reject" ? "reject" : "approve";
+                  const target = body.target as { mode?: "new" | "merge"; fields?: string[] } | undefined;
+                  const edited = body.edited as { title?: string; assigneeUserId?: string | null; due?: string | null; requirements?: string | null } | undefined;
+                  scene.decideReview(id, { action: decision, mode: target?.mode, fields: target?.fields, edited });
+                  if (decision === "approve") {
+                    cheer("done");
+                    push({ role: "saida", text: target?.mode === "merge" ? "기존 업무에 고른 칸만 반영했어요. (예시)" : "새 업무로 팀 현황에 반영했어요. (예시)" });
+                  } else {
+                    push({ role: "saida", text: "이 후보는 반영하지 않았어요. (예시)" });
+                  }
+                  if (pendingDemo.length <= 1) window.setTimeout(() => scene.goto(4), 900);
+                },
+                onApproveQuick: () => {
+                  const remaining = pendingDemo.filter((x) => !x.quick).length;
+                  scene.approveAllQuick();
+                  cheer("done");
+                  push({ role: "saida", text: "겹침·빈칸 없는 후보를 한 번에 반영했어요. (예시)" });
+                  if (remaining === 0) window.setTimeout(() => scene.goto(4), 900);
+                },
+              }} />
+          );
+        })()}
+        {scene?.scene === 4 && (
+          <li className="chat-card">
+            <span className="sr-only">사이다:</span>
+            <span className="chat-card-icon" aria-hidden="true"><FileCheck2 /></span>
+            <div className="chat-card-body">
+              <p className="chat-card-title">결과물 제출과 정시·지각 배지</p>
+              <p className="chat-card-line"><strong>설문조사 문항 초안 작성</strong> <StatusBadge status={scene.markedDone ? "done" : "in_progress"} /> <SubmissionBadge state={scene.submitted ? "submitted" : "not_submitted"} /></p>
+              <p className="small muted">수행 조건: 구글 폼 10문항 이내, 팀원 검토 의견 반영</p>
+              <p className="chat-card-line"><strong>경쟁 서비스 조사 정리</strong> <StatusBadge status="in_progress" /> <SubmissionBadge state="late_submitted" /></p>
+              <p className="small muted"><Meta items={["지각 18분 늦음", "마감일 23:59(한국 시간) 기준"]} /></p>
+              {!scene.submitted ? (
+                <div className="btn-row">
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => { scene.submitDemo(); cheer("done"); }}>예시 결과물 링크 제출하기</button>
+                </div>
+              ) : (
+                <>
+                  <p className="small muted">제출 링크: https://docs.example.com/saida-survey-v2 (정시)</p>
+                  {!scene.markedDone ? (
+                    <>
+                      <p className="chat-card-line">링크를 냈어요. 진행 상태는 아직 &lsquo;진행 중&rsquo;이에요. 끝남으로 바꿀까요?</p>
+                      <div className="btn-row">
+                        <button type="button" className="btn btn-primary btn-sm" onClick={() => { scene.markDemoDone(); cheer("done"); window.setTimeout(() => scene.goto(5), 900); }}>끝남으로 바꾸기</button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.setTimeout(() => scene.goto(5), 400)}>아직이에요</button>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="btn-row">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => scene.goto(5)}>바뀐 결정 확인하러 가기</button>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </li>
+        )}
+        {!demo && questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }} />)}
         {letterItems.map((m) => m.kind === "card" && m.draft ? (
           <LetterCard key={m.id} draft={m.draft} members={board.members} demo={demo} tone={letterTone}
             onChange={(d) => setLetterItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, draft: d } : x)))}
@@ -581,7 +647,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             <span className="sr-only">사이다:</span>
             <div className="chat-card-body">
               <p className="chat-card-title">시연이 끝났어요{scene.elapsedSec !== null ? <span className="small muted num"> ({scene.elapsedSec}초)</span> : null}</p>
-              <p className="chat-card-line">파일 건네기 → 정리 → 확인 필요 → 결정 확인 → 편지 전달까지 AI 없이 저장해 둔 결과로 보여 드렸어요.</p>
+              <p className="chat-card-line">파일 건네기 → 주제·논의 흐름 정리 → 반영 대기·비교·승인 → 결과물 제출 → 결정 확인 → 편지 전달까지 AI 없이 저장해 둔 결과로 보여 드렸어요.</p>
               <div className="btn-row">
                 <button type="button" className="btn btn-primary btn-sm" onClick={scene.reset}>처음부터 다시</button>
                 <Link className="btn btn-ghost btn-sm" href="/tour">둘러보기로</Link>

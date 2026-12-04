@@ -55,16 +55,21 @@ try {
   console.log("실행 1(실제 AI):", JSON.stringify(r1));
   const b1 = (await api("GET", `/api/teams/${T}/board`, leader)).body.data as { tasks: unknown[]; decisions: unknown[]; topics: unknown[]; pending: number };
   console.log(`  승인 전 팀 현황: 업무 ${b1.tasks.length}·결정 ${b1.decisions.length}·주제 ${b1.topics.length}, 반영 대기 ${b1.pending}`);
-  const p1 = (await api("GET", `/api/teams/${T}/extractions`, leader)).body.data as { extractions: { id: string; kind: string; content: Record<string, unknown> }[] };
+  const p1 = (await api("GET", `/api/teams/${T}/extractions`, leader)).body.data as { extractions: { id: string; kind: string; content: Record<string, unknown>; evidence?: unknown[] }[] };
   const kinds = p1.extractions.reduce<Record<string, number>>((o, e) => ({ ...o, [e.kind]: (o[e.kind] ?? 0) + 1 }), {});
   const tasks1 = p1.extractions.filter((e) => e.kind === "task");
-  console.log("  후보 종류:", JSON.stringify(kinds), `수행 조건 있는 업무 ${tasks1.filter((e) => e.content.requirements).length}개, 담당 연결 ${tasks1.filter((e) => e.content.assigneeUserId).length}개, 마감 ${tasks1.filter((e) => e.content.due).length}개`);
+  const decs1 = p1.extractions.filter((e) => e.kind === "decision" || e.kind === "undecided" || e.kind === "issue");
+  const withEv = p1.extractions.filter((e) => (e.evidence?.length ?? 0) > 0).length;
+  console.log("  후보 종류:", JSON.stringify(kinds), `근거 있는 후보 ${withEv}/${p1.extractions.length}, 수행 조건 있는 업무 ${tasks1.filter((e) => e.content.requirements).length}개, 담당 연결 ${tasks1.filter((e) => e.content.assigneeUserId).length}개, 마감 ${tasks1.filter((e) => e.content.due).length}개`);
   const plan1 = tasks1.filter((e) => isPlan(e.content.title));
   for (const e of plan1) console.log(`  '기획안' 업무 후보: ${String(e.content.title)} / 마감 ${e.content.due ?? "없음"}(${e.content.dueText ?? "-"}) / 상태 ${e.content.status}`);
-  // 팀장이 업무 후보를 모두 새 업무로 반영(두 번째 파일의 '기존 업무'가 되게)
+  // 팀장이 업무·결정/미결정 후보를 반영(승인 후 팀 현황 반영과 두 번째 파일의 '기존 업무' 확인)
   let ok = 0;
   for (const e of tasks1) if ((await api("POST", `/api/extractions/${e.id}/decide`, leader, { decision: "approve", target: { mode: "new" } })).http === 200) ok++;
-  console.log(`  팀장이 업무 후보 ${ok}/${tasks1.length}개 반영`);
+  let okDec = 0;
+  for (const e of decs1) if ((await api("POST", `/api/extractions/${e.id}/decide`, leader, { decision: "approve" })).http === 200) okDec++;
+  const bAfter = (await api("GET", `/api/teams/${T}/board`, leader)).body.data as { tasks: unknown[]; decisions: unknown[]; topics: unknown[]; pending: number };
+  console.log(`  팀장이 후보 반영: 업무 ${ok}/${tasks1.length}, 결정·쟁점 ${okDec}/${decs1.length} → 승인 후 팀 현황: 업무 ${bAfter.tasks.length}·결정 ${bAfter.decisions.length}, 반영 대기 ${bAfter.pending}`);
 
   // 실행 2: 끝에 한 줄 더한 파일(다른 줄은 중복이라 새 메시지 1개)
   const raw2 = `${raw.replace(/\s*$/, "")}\n2026-11-07 09:00:00,이경민,${ADDED}\n`;

@@ -5,18 +5,24 @@
 // /demo/home?scene=N 으로 그 장면부터 볼 수 있다(/tour의 바로가기).
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { Board } from "@/lib/model/board";
-import { DEMO_START, LAST_SCENE, SCENES, demoBoard, type DemoState } from "@/lib/demo/scenario";
+import { DEMO_REVIEW_ITEMS, DEMO_START, LAST_SCENE, SCENES, demoBoard, type DemoReviewDecision, type DemoState } from "@/lib/demo/scenario";
 
 export type DemoScene = {
   scene: number;
   name: string;
   board: Board;
+  reviews: Record<string, DemoReviewDecision>;
+  submitted: boolean;
+  markedDone: boolean;
   resetCount: number;
   goto: (n: number) => void;
   next: () => void;
   reset: () => void;
   ack: (decisionId: string, on: boolean) => void;
-  answer: (clarId: string, a: { assigneeUserId?: string; due?: string; unknown?: true }) => void;
+  decideReview: (id: string, d: DemoReviewDecision) => void;
+  approveAllQuick: () => void;
+  submitDemo: () => void;
+  markDemoDone: () => void;
   startedAt: number | null; // 시연 시작 시각(발표 시간 재기용, 화면에만)
   elapsedSec: number | null; // 시작부터 마지막 장면까지 걸린 초
 };
@@ -44,7 +50,9 @@ export function DemoSceneProvider({ children }: { children: React.ReactNode }) {
     const n = q !== null && /^\d$/.test(q) ? Math.min(LAST_SCENE, Number(q)) : null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 화면이 뜬 뒤 주소·브라우저 저장소를 한 번 읽음
     if (n !== null) { setSt({ ...DEMO_START, scene: n }); setResetCount((c) => c + 1); }
-    else if (saved && typeof saved.scene === "number") setSt(saved);
+    else if (saved && typeof saved.scene === "number") {
+      setSt({ ...DEMO_START, ...saved, reviews: saved.reviews ?? {}, scene: Math.min(LAST_SCENE, Math.max(0, Number(saved.scene) || 0)) });
+    }
   }, []);
   useEffect(() => {
     try { sessionStorage.setItem(KEY, JSON.stringify(st)); } catch { /* 저장 못 하면 이번 화면에서만 */ }
@@ -66,9 +74,34 @@ export function DemoSceneProvider({ children }: { children: React.ReactNode }) {
     try { sessionStorage.removeItem("saida.chat.T-demo"); } catch { /* 없음 */ }
   }, []);
   const ack = useCallback((_id: string, on: boolean) => setSt((s) => ({ ...s, acked: on })), []);
-  const answer = useCallback((id: string, a: DemoState["answers"][string]) => setSt((s) => ({ ...s, answers: { ...s.answers, [id]: a } })), []);
+  const decideReview = useCallback((id: string, d: DemoReviewDecision) => setSt((s) => ({ ...s, reviews: { ...s.reviews, [id]: d } })), []);
+  const approveAllQuick = useCallback(() => setSt((s) => {
+    const next = { ...s.reviews };
+    for (const item of DEMO_REVIEW_ITEMS) if (item.quick && !next[item.id]) next[item.id] = { action: "approve", mode: "new" };
+    return { ...s, reviews: next };
+  }), []);
+  const submitDemo = useCallback(() => setSt((s) => ({ ...s, submitted: true })), []);
+  const markDemoDone = useCallback(() => setSt((s) => ({ ...s, markedDone: true })), []);
 
-  const value = useMemo<DemoScene>(() => ({ scene: st.scene, name: SCENES[st.scene], board: demoBoard(st), resetCount, goto, next, reset, ack, answer, startedAt, elapsedSec }), [st, resetCount, goto, next, reset, ack, answer, startedAt, elapsedSec]);
+  const value = useMemo<DemoScene>(() => ({
+    scene: st.scene,
+    name: SCENES[st.scene],
+    board: demoBoard(st),
+    reviews: st.reviews,
+    submitted: st.submitted,
+    markedDone: st.markedDone,
+    resetCount,
+    goto,
+    next,
+    reset,
+    ack,
+    decideReview,
+    approveAllQuick,
+    submitDemo,
+    markDemoDone,
+    startedAt,
+    elapsedSec,
+  }), [st, resetCount, goto, next, reset, ack, decideReview, approveAllQuick, submitDemo, markDemoDone, startedAt, elapsedSec]);
   return <DemoSceneCtx.Provider value={value}>{children}</DemoSceneCtx.Provider>;
 }
 

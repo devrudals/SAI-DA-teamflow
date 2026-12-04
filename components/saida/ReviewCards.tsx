@@ -10,46 +10,61 @@ import { api, json } from "@/lib/client/teams";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { BoardMember } from "@/lib/model/board";
 
-type Ev = { id: string; sentAt: string; sender: string; text: string };
-type Match = { taskId: string; title: string; requirements: string | null; assigneeId: string | null; assigneeName: string | null; due: string | null; status: string | null; score: number; possibleDuplicate: boolean; reasons: string[] };
-type Cmp = { type: "new_candidate" | "possible_duplicate"; bestMatch: Match | null; changes: Record<"assignee" | "due" | "title" | "requirements", { changed: boolean; from: string | null; to: string | null }> | null };
-type Ex = { id: string; kind: "task" | "decision" | "undecided" | "issue"; content: Record<string, unknown>; evidence: Ev[]; canDecide: boolean; quick: boolean };
+export type Ev = { id: string; sentAt: string; sender: string; text: string };
+export type Match = { taskId: string; title: string; requirements: string | null; assigneeId: string | null; assigneeName: string | null; due: string | null; status: string | null; score: number; possibleDuplicate: boolean; reasons: string[] };
+export type Cmp = { type: "new_candidate" | "possible_duplicate"; bestMatch: Match | null; changes: Record<"assignee" | "due" | "title" | "requirements", { changed: boolean; from: string | null; to: string | null }> | null };
+export type Ex = { id: string; kind: "task" | "decision" | "undecided" | "issue"; content: Record<string, unknown>; evidence: Ev[]; canDecide: boolean; quick: boolean };
 type Change = { from?: unknown; to?: unknown; toUserId?: string | null };
-type Pr = { id: string; taskId: string; taskTitle: string; current: { assigneeUserId: string | null; assigneeName: string | null; due: string | null; status: string; requirements: string | null }; after: Record<string, Change>; reason: string | null; evidence: Ev[]; canDecide: boolean; quick: boolean };
+export type Pr = { id: string; taskId: string; taskTitle: string; current: { assigneeUserId: string | null; assigneeName: string | null; due: string | null; status: string; requirements: string | null }; after: Record<string, Change>; reason: string | null; evidence: Ev[]; canDecide: boolean; quick: boolean };
 type Field = "title" | "assignee" | "due" | "requirements";
 
 const KIND: Record<Ex["kind"], string> = { task: "새 업무", decision: "결정", undecided: "미결정", issue: "쟁점" };
 const FIELD: Record<Field, string> = { assignee: "담당자", due: "마감", title: "제목", requirements: "수행 조건" };
 const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : "정보 없음");
 const NO_RIGHT = "팀장이나 그 업무의 담당자가 반영할 수 있어요.";
+const KIND_ORDER: Record<Ex["kind"], number> = { task: 0, decision: 1, undecided: 2, issue: 3 };
 
-export function ReviewCards({ teamId, members, refreshKey, onChanged, onSaid }: {
+export function ReviewCards({ teamId, members, refreshKey, onChanged, onSaid, demo }: {
   teamId: string;
   members: BoardMember[];
   refreshKey: unknown; // 팀 현황이 바뀌면 다시 불러온다
   onChanged: () => Promise<void>;
   onSaid: (text: string, error?: boolean) => void;
+  demo?: {
+    extractions: Ex[];
+    proposals: Pr[];
+    onDecide: (kind: "e" | "p", id: string, body: Record<string, unknown>) => void;
+    onApproveQuick: () => void;
+  };
 }) {
-  const [ex, setEx] = useState<Ex[]>([]);
-  const [pr, setPr] = useState<Pr[]>([]);
+  const [exState, setEx] = useState<Ex[]>([]);
+  const [prState, setPr] = useState<Pr[]>([]);
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
 
   const load = useCallback(async () => {
+    if (demo) return;
     const r = await api<{ extractions: Ex[]; proposals: Pr[] }>(`/api/teams/${teamId}/extractions`);
     if (!r.body.data) return;
-    const order = { task: 0, decision: 1, undecided: 2, issue: 3 };
-    setEx([...r.body.data.extractions].sort((a, b) => order[a.kind] - order[b.kind]));
+    setEx([...r.body.data.extractions].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]));
     setPr(r.body.data.proposals);
-  }, [teamId]);
+  }, [demo, teamId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- 서버에서 대기 목록을 읽어 와 보여 줌
   useEffect(() => { void load(); }, [load, refreshKey]);
 
+  const ex = demo ? [...demo.extractions].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) : exState;
+  const pr = demo ? demo.proposals : prState;
   const total = ex.length + pr.length;
   if (!total) return null;
   const quick = [...ex.filter((e) => e.quick && e.canDecide).map((e) => ({ t: "e" as const, id: e.id })), ...pr.filter((p) => p.quick && p.canDecide).map((p) => ({ t: "p" as const, id: p.id }))];
 
   async function decide(path: string, body: unknown) {
+    if (demo) {
+      const isProp = path.startsWith("/api/proposals/");
+      const id = path.split("/")[3] ?? "";
+      demo.onDecide(isProp ? "p" : "e", id, (body ?? {}) as Record<string, unknown>);
+      return true;
+    }
     setBusy(true);
     const r = await api<{ status: string }>(path, json("POST", body));
     setBusy(false);
@@ -58,6 +73,7 @@ export function ReviewCards({ teamId, members, refreshKey, onChanged, onSaid }: 
     return r.http === 200;
   }
   async function approveQuick() {
+    if (demo) { demo.onApproveQuick(); return; }
     setBusy(true);
     const r = await api<{ approved: number; skipped: unknown[] }>(`/api/teams/${teamId}/extractions/approve`,
       json("POST", { extractions: quick.filter((q) => q.t === "e").map((q) => q.id), proposals: quick.filter((q) => q.t === "p").map((q) => q.id) }));

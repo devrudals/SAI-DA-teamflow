@@ -15,8 +15,11 @@ import { STATION_GLYPH, STATION_LABEL, dday, type MetroLine, type Station } from
 import { stationItem } from "@/lib/model/team-view";
 import type { Resource } from "@/lib/model/board";
 
+export type Sub = { id: string; url: string; submittedAt: string; lateMinutes: number; submittedBy: { userId: string; name: string } | null };
+
 export type BoardActions = {
   demo: boolean;
+  demoSubmissions?: Record<string, Sub[]>;
   edit: (body: Record<string, unknown>) => Promise<string | null>; // 실패하면 이유
   revert: (entity: string, id: string) => Promise<string | null>;
   changeDecision: (decisionId: string, content: string) => Promise<string | null>;
@@ -332,8 +335,6 @@ export function SubmissionBadge({ state }: { state: SubmissionState }) {
   return <Badge tone={SUB_TONE[state]}>{SUBMISSION_LABEL[state]}</Badge>;
 }
 
-type Sub = { id: string; url: string; submittedAt: string; lateMinutes: number; submittedBy: { userId: string; name: string } | null };
-
 // 결과물 제출: 이력은 팀원 모두, 링크 내기는 그 업무의 담당자·팀장만(서버가 다시 확인). 다시 내면 이력으로 쌓인다
 function SubmissionBlock({ board, task, actions }: { board: Board; task: Board["tasks"][number]; actions: BoardActions }) {
   const me = board.members.find((m) => m.isMe)?.userId ?? null;
@@ -343,10 +344,10 @@ function SubmissionBlock({ board, task, actions }: { board: Board; task: Board["
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
-    if (actions.demo) { setItems([]); return; }
+    if (actions.demo) { setItems(actions.demoSubmissions?.[task.id] ?? []); return; }
     const r = await api<{ items: Sub[] }>(`/api/teams/${board.teamId}/tasks/${task.id}/submissions`);
     setItems(r.body.data?.items ?? []);
-  }, [actions.demo, board.teamId, task.id]);
+  }, [actions.demo, actions.demoSubmissions, board.teamId, task.id]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- 역을 열 때 제출 이력을 서버에서 읽어 옴
   useEffect(() => { void load(); }, [load]);
 

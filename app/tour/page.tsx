@@ -55,7 +55,7 @@ export default function TourPage() {
 
       <section className="tour-section" aria-labelledby="tour-files">
         <h2 id="tour-files" className="tour-h">실제 화면에서 해 보기</h2>
-        <p>로그인한 뒤 사이다에게 아래 가상 대화 파일을 순서대로 건네면, 주제 노선도·확인 필요·바뀐 결정·민감 정보 가리기·중복 거르기를 실제 정리로 볼 수 있어요(AI를 불러요).</p>
+        <p>로그인한 뒤 사이다에게 아래 가상 대화 파일을 순서대로 건네면, 주제 노선도·반영 대기 비교·승인·바뀐 결정·민감 정보 가리기·중복 거르기를 실제 정리로 볼 수 있어요(AI를 불러요).</p>
         <ul className="tour-future">
           <li><span className="tour-pill">1</span><div><h3><a className="link" href="/demo/saida-demo-chat-1.csv" download>saida-demo-chat-1.csv</a></h3><p className="small">카톡 Mac CSV, 11/17~11/30 대화 74줄</p></div></li>
           <li><span className="tour-pill">2</span><div><h3><a className="link" href="/demo/saida-demo-chat-2.csv" download>saida-demo-chat-2.csv</a></h3><p className="small">앞 파일과 7줄이 겹치는 12/1 회의(결정이 바뀜)</p></div></li>

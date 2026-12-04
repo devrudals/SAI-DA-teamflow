@@ -39,13 +39,13 @@ topics[1].notes = [
 ];
 
 const tasks: BoardTask[] = [
-  { ...ai, id: "TK-01", topicId: "P-survey", title: "설문조사 문항 초안 작성", assignee: P.m1, assignedBy: null, due: "2026-11-30", dueComputed: false, status: "in_progress", evidence: [topics[0].evidence[0]], doneEvidence: [], createdAt: at },
-  { ...ai, id: "TK-02", topicId: "P-present", title: "발표 자료 3~5장 (서비스 흐름)", assignee: P.m1, assignedBy: null, due: "2026-12-03", dueComputed: true, status: "planned", evidence: [topics[1].evidence[0]], doneEvidence: [], createdAt: at },
+  { ...ai, id: "TK-01", topicId: "P-survey", title: "설문조사 문항 초안 작성", assignee: P.m1, assignedBy: null, due: "2026-11-30", dueComputed: false, status: "in_progress", requirements: "구글 폼 10문항 이내, 배경·경험·개선점 포함", submission: { state: "not_submitted", count: 0, latestAt: null }, evidence: [topics[0].evidence[0]], doneEvidence: [], createdAt: at },
+  { ...ai, id: "TK-02", topicId: "P-present", title: "발표 자료 3~5장 (서비스 흐름)", assignee: P.m1, assignedBy: null, due: "2026-12-03", dueComputed: true, status: "planned", requirements: "시연 흐름 4장 이상, 화면 캡처 포함", submission: { state: "not_submitted", count: 0, latestAt: null }, evidence: [topics[1].evidence[0]], doneEvidence: [], createdAt: at },
   { ...ai, id: "TK-04", topicId: "P-present", title: "프로토타입 화면 시안", assignee: P.m4, assignedBy: null, due: null, dueComputed: false, status: "needs_check", evidence: [ev("M-0455", "2026-11-26T22:18:00", "유나", "시안은 제가 해 볼게요. 언제까지 할지는 다시 얘기해요")], doneEvidence: [], createdAt: at },
-  { ...ai, editedBy: P.m3, editedAt: "2026-11-28T08:30:00+09:00", id: "TK-03", topicId: "P-research", title: "경쟁 서비스 조사 정리", assignee: P.m3, assignedBy: null, due: "2026-11-29", dueComputed: false, status: "in_progress", evidence: [topics[2].evidence[0]], doneEvidence: [], createdAt: at },
+  { ...ai, editedBy: P.m3, editedAt: "2026-11-28T08:30:00+09:00", id: "TK-03", topicId: "P-research", title: "경쟁 서비스 조사 정리", assignee: P.m3, assignedBy: null, due: "2026-11-29", dueComputed: false, status: "in_progress", requirements: "유사 서비스 3종 비교표 정리", submission: { state: "late_submitted", count: 1, latestAt: "2026-11-30T00:18:00+09:00" }, evidence: [topics[2].evidence[0]], doneEvidence: [], createdAt: at },
   { ...ai, id: "TK-07", topicId: "P-research", title: "인터뷰 대상자 섭외", assignee: P.m5, assignedBy: null, due: "2026-12-01", dueComputed: false, status: "planned", evidence: [ev("M-0461", "2026-11-26T22:40:00", "민재", "인터뷰는 제가 12/1까지 3명 섭외해 볼게요")], doneEvidence: [], createdAt: at },
   { ...ai, id: "TK-05", topicId: "P-research", title: "중간 보고서 참고문헌 정리", assignee: null, assignedBy: null, due: "2026-12-05", dueComputed: false, status: "needs_check", evidence: [topics[2].evidence[1]], doneEvidence: [], createdAt: at },
-  { ...ai, id: "TK-06", topicId: "P-kickoff", title: "주제 선정 회의록 공유", assignee: P.m2, assignedBy: null, due: "2026-11-21", dueComputed: false, status: "done", evidence: [ev("M-0298", "2026-11-21T17:55:00", "서준", "회의록은 제가 정리해서 올릴게요")], doneEvidence: [ev("M-0301", "2026-11-21T18:40:00", "서준", "회의록 단톡방에 올렸어요")], createdAt: at },
+  { ...ai, id: "TK-06", topicId: "P-kickoff", title: "주제 선정 회의록 공유", assignee: P.m2, assignedBy: null, due: "2026-11-21", dueComputed: false, status: "done", requirements: "결정 사항·역할 분담 요약", submission: { state: "submitted", count: 1, latestAt: "2026-11-21T18:40:00+09:00" }, evidence: [ev("M-0298", "2026-11-21T17:55:00", "서준", "회의록은 제가 정리해서 올릴게요")], doneEvidence: [ev("M-0301", "2026-11-21T18:40:00", "서준", "회의록 단톡방에 올렸어요")], createdAt: at },
 ];
 
 const decisions: BoardDecision[] = [
@@ -88,6 +88,45 @@ export const DEMO_BOARD: Board = {
   changed: ["decision:D-05", "task:TK-04", "topic_note:NT-p2", "topic_note:NT-s2", "decision:D-03"],
   acks: { "D-05": { total: 5, acked: 3, mine: false } },
   resources: extractResources(resourceMsgs),
+  participation: { m1: { onTime: 1, late: 0 }, m2: { onTime: 1, late: 0 }, m3: { onTime: 0, late: 1 } },
+  myAcks: 2,
+};
+
+export type DemoSubmissionItem = {
+  id: string;
+  url: string;
+  submittedAt: string;
+  lateMinutes: number;
+  submittedBy: { userId: string; name: string } | null;
+};
+
+export const DEMO_TK01_SUBMISSION: DemoSubmissionItem = {
+  id: "SUB-01",
+  url: "https://docs.example.com/saida-survey-v2",
+  submittedAt: "2026-11-28T10:15:00+09:00",
+  lateMinutes: 0,
+  submittedBy: P.m1,
+};
+
+export const DEMO_SUBMISSIONS: Record<string, DemoSubmissionItem[]> = {
+  "TK-03": [
+    {
+      id: "SUB-03",
+      url: "https://docs.example.com/saida-competitors",
+      submittedAt: "2026-11-30T00:18:00+09:00",
+      lateMinutes: 18,
+      submittedBy: P.m3,
+    },
+  ],
+  "TK-06": [
+    {
+      id: "SUB-06",
+      url: "https://docs.example.com/saida-kickoff-notes",
+      submittedAt: "2026-11-21T18:40:00+09:00",
+      lateMinutes: 0,
+      submittedBy: P.m2,
+    },
+  ],
 };
 
 // 본인(김하늘)에게만 보이는 개인 요청·리마인드

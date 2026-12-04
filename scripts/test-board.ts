@@ -4,7 +4,7 @@ import { groupByTopic, isAiSummary, topicResolved, weekTodo, type BoardDecision,
 import { briefLine, myOpenTasks, weekReply, type MyNudge } from "../lib/saida/brief.ts";
 import { DEMO_BOARD, DEMO_ME_ID, DEMO_NUDGES, DEMO_TODAY } from "../lib/demo/board.ts";
 import { buildMetro, stationText, stressBoard } from "../lib/model/metro.ts";
-import { DEMO_BOARD_BEFORE, DEMO_LETTER, LAST_SCENE, SCENES, demoBoard } from "../lib/demo/scenario.ts";
+import { DEMO_BOARD_BEFORE, DEMO_LETTER, DEMO_REVIEW_ITEMS, DEMO_START, LAST_SCENE, SCENES, demoBoard } from "../lib/demo/scenario.ts";
 import { attachResources, changedStations, extractResources, initial, meetingAgenda, peopleView, periodView } from "../lib/model/team-view.ts";
 
 const tests: [string, () => void][] = [];
@@ -174,19 +174,45 @@ t("회의 안건: 쟁점·확인 필요·3일 안 마감만, 없는 항목은 �
   assert.ok(empty.text.includes("없어요"));
 });
 
-t("/demo 시연: 장면 7개(0~6), 건네기 전엔 예전 항목만, 정리 뒤엔 새 항목이 '바뀐 곳', 답·확인은 화면 상태만 바꿈", () => {
-  assert.equal(SCENES.length, 7);
-  assert.equal(LAST_SCENE, 6);
+t("/demo 시연: 장면 8개(0~7), 건네기 전엔 예전 항목만, 반영 대기(주제만) → 비교·승인 → 결과물 제출(진행 상태 분리) → 결정 확인", () => {
+  assert.equal(SCENES.length, 8);
+  assert.equal(LAST_SCENE, 7);
+  assert.equal(DEMO_REVIEW_ITEMS.length, 2);
   assert.ok(DEMO_BOARD_BEFORE.tasks.length < DEMO_BOARD.tasks.length && DEMO_BOARD_BEFORE.clarifications.length === 0);
-  const s0 = demoBoard({ scene: 0, answers: {}, acked: false });
+  const s0 = demoBoard({ ...DEMO_START, scene: 0 });
   assert.equal(s0, DEMO_BOARD_BEFORE);
-  const s2 = demoBoard({ scene: 2, answers: {}, acked: false });
-  assert.ok(s2.changed!.includes("decision:D-05") && !s2.changed!.includes("task:TK-01"), "예전부터 있던 일은 바뀐 곳이 아님");
-  const s4 = demoBoard({ scene: 4, answers: { "C-1": { assigneeUserId: "m2" }, "C-2": { due: "2026-12-02" } }, acked: true });
-  assert.equal(s4.clarifications.length, 0);
-  assert.equal(s4.tasks.find((x) => x.id === "TK-05")!.assignee!.name, "박서준");
-  assert.equal(s4.tasks.find((x) => x.id === "TK-04")!.due, "2026-12-02");
-  assert.deepEqual(s4.acks!["D-05"], { total: 5, acked: 4, mine: true });
+
+  const s2 = demoBoard({ ...DEMO_START, scene: 2 });
+  assert.equal(s2.topics.length, DEMO_BOARD.topics.length, "장면 2에서 주제·논의 흐름은 바로 반영");
+  assert.equal(s2.tasks.length, DEMO_BOARD_BEFORE.tasks.length, "승인 전 새 업무는 팀 현황에 없음");
+  assert.equal(s2.decisions.length, DEMO_BOARD_BEFORE.decisions.length, "승인 전 새 결정은 팀 현황에 없음");
+  assert.equal(s2.pending, 2);
+  assert.ok(s2.changed!.includes("topic:P-present") && !s2.changed!.includes("task:TK-01"));
+
+  const s3 = demoBoard({
+    ...DEMO_START,
+    scene: 3,
+    reviews: {
+      "DX-1": { action: "approve", mode: "merge", fields: ["due", "requirements"] },
+      "DX-2": { action: "approve", mode: "new" },
+    },
+  });
+  const tk01 = s3.tasks.find((x) => x.id === "TK-01")!;
+  assert.equal(tk01.due, "2026-12-01");
+  assert.equal(tk01.title, "설문조사 문항 초안 작성", "제목 칸 미선택 시 기존 제목 유지");
+  assert.equal(tk01.approvedBy?.name, "김하늘");
+  assert.ok(s3.tasks.some((x) => x.id === "TK-02"));
+  assert.equal(s3.pending, 0);
+
+  const s4 = demoBoard({ ...DEMO_START, scene: 4, submitted: true, markedDone: false });
+  const subTk01 = s4.tasks.find((x) => x.id === "TK-01")!;
+  assert.equal(subTk01.submission?.state, "submitted");
+  assert.equal(subTk01.status, "in_progress", "링크 제출 후에도 진행 상태는 그대로");
+  assert.equal(s4.tasks.find((x) => x.id === "TK-03")!.submission?.state, "late_submitted");
+
+  const s5 = demoBoard({ ...DEMO_START, scene: 5, submitted: true, markedDone: true, acked: true });
+  assert.equal(s5.tasks.find((x) => x.id === "TK-01")!.status, "done");
+  assert.deepEqual(s5.acks!["D-05"], { total: 5, acked: 4, mine: true });
   assert.equal(DEMO_BOARD.acks!["D-05"].acked, 3, "원본 예시 데이터는 바뀌지 않음");
   assert.ok(DEMO_LETTER.softened!.includes("내일까지") && !DEMO_LETTER.risk.flagged);
 });

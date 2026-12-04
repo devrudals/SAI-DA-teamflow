@@ -18,6 +18,7 @@ import { attachResources, changedStations, initial, meetingAgenda, peopleView, p
 import { dDayLabel } from "@/lib/saida/brief";
 import { useSource } from "@/lib/client/source";
 import { useDemoScene } from "@/lib/client/demo-scene";
+import { DEMO_SUBMISSIONS, DEMO_TK01_SUBMISSION } from "@/lib/demo/board";
 
 const NOTICE_LABEL = { notice: "공지", deadline: "마감 리마인드", opinion_request: "전체 의견 요청" } as const;
 const STATUS_WORD = { planned: "예정", in_progress: "진행 중", done: "해결", needs_check: "확인 필요" } as const;
@@ -56,7 +57,8 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
       return r.body.message;
     };
     return {
-      demo: demo && !scene,
+      demo,
+      demoSubmissions: demo ? (scene?.submitted ? { ...DEMO_SUBMISSIONS, "TK-01": [DEMO_TK01_SUBMISSION] } : DEMO_SUBMISSIONS) : undefined,
       edit: (body) => call(`/api/teams/${board.teamId}/items`, json("PATCH", body)),
       revert: (entity, id) => call(`/api/teams/${board.teamId}/revert`, json("POST", { entity, id })),
       changeDecision: (decisionId, content) => call(`/api/teams/${board.teamId}/items`, json("POST", { decisionId, content })),
