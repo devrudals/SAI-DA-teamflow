@@ -120,6 +120,17 @@ export const LetterDraftBody = z.object({
     z.object({ type: z.literal("team") }),
   ], { error: "받는 사람(recipient)은 팀원(member) 또는 팀 전체(team)여야 해요." }),
   anonymous: z.boolean().default(true), // 익명이 기본
+  tone: z.enum(["soft", "polite", "concise"]).default("soft"), // 말투(P10), 기본 부드럽게
+});
+
+// 다시 다듬기(P10): 말투만 바꿔 다시 부를 수 있다. 본문이 없으면 부드럽게
+export const ResoftenBody = z.object({ tone: z.enum(["soft", "polite", "concise"]).default("soft") });
+
+// 교수님께 보낼 글(P10): 앱에서 보내지 않고 순화본만 돌려준다. 원문·순화본 모두 저장하지 않는다
+export const ProfessorRewriteBody = z.object({
+  teamId: IdSchema,
+  text: z.string().trim().min(1, "하고 싶은 말을 입력해 주세요.").max(1000, "1,000자까지 쓸 수 있어요."),
+  tone: z.enum(["soft", "polite", "concise"]).default("soft"),
 });
 
 // 승인 후에만 보낸다: 본문에 confirm: true가 있어야 한다.

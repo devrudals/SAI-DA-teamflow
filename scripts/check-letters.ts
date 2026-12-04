@@ -1,4 +1,4 @@
-// 9단계 편지 통합 점검(실제 AI 호출 없음 — 초안은 DB에 직접 넣는다): 원문 보호, 승인 전 미전달, 익명, 읽음 정보 없음, 발송 상한, 보류 정책.
+// 9단계 편지 통합 점검(실제 AI 호출 없음 — 초안은 DB에 직접 넣는다): 원문 보호, 승인 전 미전달, 익명, 읽음 정보 없음, 발송 상한, 보류 정책. P10: 말투 값·교수님께 보낼 글 권한·저장 안 함.
 // 사용법: npm run dev 를 켠 뒤 `npm run check:letters`. 테스트 사용자 4명·팀 1개를 만들고 끝나면 ID로 지운다.
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -126,6 +126,16 @@ try {
   const [cm] = await sql`SELECT (SELECT count(*) FROM chat_messages WHERE content LIKE ${"%아직도 안 올렸어요%"}) + (SELECT count(*) FROM segment_docs WHERE summary LIKE ${"%아직도 안 올렸어요%"} OR embedding_text LIKE ${"%아직도 안 올렸어요%"}) AS n`;
   check("편지 원문은 agent_traces·대화 기록·검색 문서에 없음", tr.n === 0 && Number(cm.n) === 0);
   check("편지 초안 외부 팀원에게 → 400(AI 호출 전 거부)", (await api("POST", "/api/letters/draft", cookie(A), { teamId: T, text: "안녕", recipient: { type: "member", memberId: O } })).http === 400);
+
+  // P10 편지 옵션(AI 호출 없음 — 검증·권한에서 AI를 부르기 전에 막히는지만): 말투 값, 교수님께 보낼 글은 팀원만·저장 안 함
+  const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM letters WHERE team_id = ${T}`;
+  check("말투 값이 아니면 초안 400", (await api("POST", "/api/letters/draft", cookie(A), { teamId: T, text: ORIGINAL, recipient: { type: "team" }, tone: "angry" })).http === 400);
+  check("교수님께 보낼 글: 외부인 403(AI 부르기 전)", (await api("POST", "/api/letters/professor", cookie(O), { teamId: T, text: ORIGINAL, tone: "polite" })).http === 403);
+  check("교수님께 보낼 글: 말투 값 오류·빈 글 400", (await api("POST", "/api/letters/professor", cookie(A), { teamId: T, text: ORIGINAL, tone: "angry" })).http === 400
+    && (await api("POST", "/api/letters/professor", cookie(A), { teamId: T, text: " ", tone: "soft" })).http === 400);
+  check("다시 다듬기 말투 값 오류 → 400", (await api("POST", `/api/letters/${randomUUID()}/soften`, cookie(A), { tone: "angry" })).http === 400);
+  const [{ n: after }] = await sql`SELECT count(*)::int AS n FROM letters WHERE team_id = ${T}`;
+  check("교수님께 보낼 글 요청은 편지 행을 만들지 않음", after === before, `${before} → ${after}`);
 } catch (e) {
   check("예상하지 못한 오류", false, (e as Error).message);
 } finally {

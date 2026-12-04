@@ -303,7 +303,7 @@ function PeopleView({ board, today, onOpen }: { board: Board; today: string; onO
   const rows = peopleView(board);
   return (
     <div className="people">
-      <p className="small muted">맡은 일과 상태만 보여 줘요. 대화량·접속 기록은 쓰지 않고 점수나 순위도 매기지 않아요.</p>
+      <p className="small muted">맡은 일, 낸 결과물처럼 행동만 기록해요. 대화량·접속 기록은 세지 않고 점수나 순위도 매기지 않아요. 결정 확인 수는 내 것만 보여요.</p>
       <ul className="people-list">
         {rows.map((r) => (
           <li key={r.userId ?? "none"} className="person">
@@ -313,7 +313,12 @@ function PeopleView({ board, today, onOpen }: { board: Board; today: string; onO
               {r.unlinked && <span className="pill-unlinked">팀원과 연결 안 됨</span>}
               <span className="small muted"><Meta items={(["planned", "in_progress", "done", "needs_check"] as const).filter((k) => r.counts[k]).map((k) => `${STATUS_WORD[k]} ${r.counts[k]}`)} /></span>
             </p>
-            {r.tasks.length === 0 ? <p className="small muted">맡은 일이 없어요.</p> : (
+            {r.record && (r.record.few ? <p className="small muted">아직 기록이 적어요.</p> : (
+              <p className="small person-record">
+                <Meta items={[`담당 업무 ${r.record.tasks}개(끝남 ${r.record.done}개)`, `제출 정시 ${r.record.onTime}개`, `지각 ${r.record.late}개`, r.record.acks !== null && `결정 확인 ${r.record.acks}개(나만 보기)`]} />
+              </p>
+            ))}
+            {r.tasks.length === 0 ? (r.record?.few ? null : <p className="small muted">맡은 일이 없어요.</p>) : (
               <ul className="person-tasks">
                 {r.tasks.map((t) => (
                   <li key={t.id}>

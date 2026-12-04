@@ -15,7 +15,7 @@ import { DEMO_TODAY } from "@/lib/demo/board";
 import { TeamPanel } from "@/components/team/TeamPanel";
 import { GiveFlow, type GiveResult } from "@/components/saida/GiveFlow";
 import { ReviewCards } from "@/components/saida/ReviewCards";
-import { DEMO_LETTER_TEXT, LetterBar, LetterCard, makeDraft, type LetterDraft } from "@/components/saida/LetterMode";
+import { DEMO_LETTER_TEXT, LetterBar, LetterCard, ProfessorCard, makeDraft, type LetterDraft, type ProfessorDraft, type Recipient, type Tone } from "@/components/saida/LetterMode";
 import { DemoReplay } from "@/components/saida/DemoReplay";
 import { AckBlock, type BoardActions } from "@/components/team/StationDetail";
 import { looseCount, regroup, regroupText, revertRun } from "@/components/team/OrganizeTools";
@@ -68,7 +68,7 @@ function SaidaScreenInner() {
 }
 
 // 편지 모드 항목: 이 화면의 상태에만 있고 대화 기록(sessionStorage)에 저장하지 않는다(원문 보호, 설계 §7.3)
-type LetterItem = { id: string; kind: "mine" | "note" | "card"; text?: string; draft?: LetterDraft; error?: boolean };
+type LetterItem = { id: string; kind: "mine" | "note" | "card" | "prof"; text?: string; draft?: LetterDraft; prof?: ProfessorDraft; error?: boolean };
 
 type Answer = {
   answer: string;
@@ -172,7 +172,8 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
   const [lastUpload, setLastUpload] = useState<string | null>(null);
   const [celebrate, setCelebrate] = useState(false);
   const [letterOn, setLetterOn] = useState(false);
-  const [letterTo, setLetterTo] = useState<{ type: "member"; memberId: string } | { type: "team" } | null>(null);
+  const [letterTo, setLetterTo] = useState<Recipient>(null);
+  const [letterTone, setLetterTone] = useState<Tone>("soft");
   const [letterAnon, setLetterAnon] = useState(true);
   const [letterItems, setLetterItems] = useState<LetterItem[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -295,9 +296,10 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
     setText("");
     addLetter({ kind: "mine", text: q });
     setPending(true);
-    const r = await makeDraft({ demo, teamId: board.teamId, text: q, recipient: letterTo, anonymous: letterAnon, members: board.members });
+    const r = await makeDraft({ demo, teamId: board.teamId, text: q, recipient: letterTo, anonymous: letterAnon, tone: letterTone, members: board.members });
     setPending(false);
-    if (r.draft) addLetter(...(demo ? [{ kind: "note" as const, text: "(예시) 예시 화면은 AI를 부르지 않아요. 저장해 둔 예시 문장의 결과를 보여 줘요." }] : []), { kind: "card", draft: r.draft });
+    if (r.prof) addLetter({ kind: "prof", prof: r.prof });
+    else if (r.draft) addLetter(...(demo ? [{ kind: "note" as const, text: "(예시) 예시 화면은 AI를 부르지 않아요. 저장해 둔 예시 문장의 결과를 보여 줘요." }] : []), { kind: "card", draft: r.draft });
     else addLetter({ kind: "note", text: `다듬지 못했어요. ${r.error ?? ""} 예시를 대신 보여 주지 않아요.`, error: true });
   }
   function letterSent(d: LetterDraft) {
@@ -561,9 +563,13 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             if (questions.length <= 1 && scene.scene === 3) window.setTimeout(() => scene.goto(4), 900);
           } : undefined} />)}
         {letterItems.map((m) => m.kind === "card" && m.draft ? (
-          <LetterCard key={m.id} draft={m.draft} members={board.members} demo={demo}
+          <LetterCard key={m.id} draft={m.draft} members={board.members} demo={demo} tone={letterTone}
             onChange={(d) => setLetterItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, draft: d } : x)))}
             onSent={letterSent} onHeld={() => { exitLetter(); push({ role: "saida", text: "보내지 않았어요. 누구에게도 전달되지 않았어요." }); }} />
+        ) : m.kind === "prof" && m.prof ? (
+          <ProfessorCard key={m.id} draft={m.prof} teamId={board.teamId} tone={letterTone}
+            onChange={(d) => setLetterItems((prev) => prev.map((x) => (x.id === m.id ? { ...x, prof: d } : x)))}
+            onClose={() => { exitLetter(); push({ role: "saida", text: "교수님께 보낼 글을 닫았어요. 원문과 다듬은 글은 남기지 않았어요." }); }} />
         ) : (
           <li key={m.id} className={`chat-msg ${m.kind === "mine" ? "chat-user is-letter" : "chat-saida"}`}>
             <span className="sr-only">{m.kind === "mine" ? "나(편지 원문, 나만 보기):" : "사이다:"}</span>
@@ -588,7 +594,8 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
 
       <form className={`chat-form ${letterOn ? "is-letter" : ""}`} onSubmit={send}>
         {/* 편지 모드 표시·[나가기]는 입력칸 바로 위(휴대폰에서도 입력칸과 함께 떠 있어 늘 보임) */}
-        {letterOn && <LetterBar members={board.members} recipient={letterTo} setRecipient={setLetterTo} anonymous={letterAnon} setAnonymous={setLetterAnon} onExit={exitLetter} compact={letterItems.some((x) => x.kind === "card")} />}
+        {letterOn && <LetterBar members={board.members} recipient={letterTo} setRecipient={setLetterTo} anonymous={letterAnon} setAnonymous={setLetterAnon}
+          tone={letterTone} setTone={setLetterTone} onExit={exitLetter} compact={letterItems.some((x) => x.kind === "card" || x.kind === "prof")} />}
         <div className="chat-pill">
           <button type="button" className="pill-icon-btn" aria-label="대화 파일 첨부" onClick={() => (demo ? setGiving(true) : picker.current?.click())}><Paperclip aria-hidden="true" /></button>
           <label className="sr-only" htmlFor="chat-input">{letterOn ? "전하고 싶은 말(편지 원문, 나만 보기)" : "사이다에게 보낼 메시지"}</label>

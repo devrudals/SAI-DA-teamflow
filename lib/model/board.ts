@@ -118,6 +118,9 @@ export type Board = {
   runs?: { id: string; kind: "regroup" | "reanalyze"; createdAt: string; summary: Record<string, number> }[]; // 되돌릴 수 있는 최근 정리 실행
   uploads?: { id: string; createdAt: string; format: string; messages: number }[]; // 다시 정리할 수 있는 업로드(되돌리지 않은 것)
   pending?: number; // 반영 대기(승인 전 후보·변경 제안) 개수. 승인 전 후보 자체는 현황에 넣지 않는다
+  // 참여 기록(P10, 행동 기준만): 팀원(낸 사람)마다 결과물을 낸 업무 수. 대화 수·발언량은 세지 않고 점수·순위도 없다
+  participation?: Record<string, { onTime: number; late: number }>;
+  myAcks?: number; // 내가 [확인했어요]를 누른 바뀐 결정 수(본인에게만)
 };
 
 // ── 계산 함수(저장하지 않고 매번 계산) ──

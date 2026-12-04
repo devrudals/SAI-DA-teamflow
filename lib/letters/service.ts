@@ -10,7 +10,7 @@ import { db } from "@/lib/db";
 import { getAiConfig, getTokenEncryptionKey } from "@/lib/env";
 import { sendKakaoToMe } from "@/tools/sendKakaoToMe";
 import { RISK_POLICY } from "./risk-policy";
-import { buildSoftenPrompt, checkSoftened, SOFTEN_SYSTEM_PROMPT, SoftenOutput, softenJsonSchema, unusableSoftened } from "./soften";
+import { buildSoftenPrompt, checkSoftened, SOFTEN_SYSTEM_PROMPT, SoftenOutput, softenJsonSchema, unusableSoftened, type Audience, type Tone } from "./soften";
 
 // 마음의 편지: 털어놓기(원문 암호화) → AI 순화 → 보낸 사람 검토·수정 → 승인 후 전달.
 // 원문은 보낸 사람만 볼 수 있다. 받는 사람에게는 승인된 순화본만 '사이다' 이름으로 간다. 읽음 여부는 저장하지 않는다.
@@ -19,14 +19,14 @@ export const SEND_LIMITS = { sameRecipientMinutes: 10, perDay: 10 }; // 같은 �
 
 const aad = (letterId: string) => `letter:${letterId}:original`;
 
-async function soften(text: string, anonymous: boolean, toTeam: boolean, client?: ChatClient) {
+async function soften(text: string, anonymous: boolean, toTeam: boolean, client?: ChatClient, opts: { tone?: Tone; audience?: Audience } = {}) {
   const { model, provider } = getAiConfig();
   try {
     const r = await callStructured({
       client: client ?? (getAiClient().client as unknown as ChatClient),
       model,
       system: SOFTEN_SYSTEM_PROMPT,
-      user: buildSoftenPrompt(text, { anonymous, toTeam }),
+      user: buildSoftenPrompt(text, { anonymous, toTeam, ...opts }),
       schema: SoftenOutput,
       jsonSchema: softenJsonSchema(),
       schemaName: "letter_soften",
@@ -95,7 +95,7 @@ function view(l: Record<string, unknown>, attempts?: AttemptLog[]): DraftView {
 
 export async function createDraft(
   user: SessionUser,
-  input: { teamId: string; text: string; recipient: { type: "member"; memberId: string } | { type: "team" }; anonymous: boolean },
+  input: { teamId: string; text: string; recipient: { type: "member"; memberId: string } | { type: "team" }; anonymous: boolean; tone?: Tone },
   client?: ChatClient,
 ): Promise<DraftView> {
   await requireTeamMember(user, input.teamId);
@@ -105,7 +105,7 @@ export async function createDraft(
     const found = await db()`SELECT 1 FROM team_members WHERE team_id = ${input.teamId} AND user_id = ${recipientId}`;
     if (!found.length) throw new ApiError(400, "받는 사람은 같은 팀의 팀원이어야 해요.");
   }
-  const r = await soften(input.text, input.anonymous, recipientId === null, client);
+  const r = await soften(input.text, input.anonymous, recipientId === null, client, { tone: input.tone });
   const id = randomUUID();
   const warnings = checkSoftened(input.text, r.data.softened, { anonymous: input.anonymous, senderNames: await senderNames(user, input.teamId) });
   const [l] = await db()`
@@ -123,17 +123,30 @@ export async function getDraft(user: SessionUser, id: string) {
 }
 
 // 다시 다듬기: 같은 원문으로 AI를 다시 부른다(초안일 때만)
-export async function resoften(user: SessionUser, id: string, client?: ChatClient) {
+export async function resoften(user: SessionUser, id: string, client?: ChatClient, tone?: Tone) {
   const l = await loadOwn(user, id);
   if (l.status !== "draft") throw new ApiError(409, "이미 보냈거나 보내지 않기로 한 편지예요.");
   const original = decrypt(getTokenEncryptionKey(), l.original_enc as string, aad(id));
-  const r = await soften(original, l.anonymous as boolean, l.recipient_user_id === null, client);
+  const r = await soften(original, l.anonymous as boolean, l.recipient_user_id === null, client, { tone });
   const warnings = checkSoftened(original, r.data.softened, { anonymous: l.anonymous as boolean, senderNames: await senderNames(user, l.team_id as string) });
   const [u] = await db()`
     UPDATE letters SET softened = ${r.data.softened}, changes = ${JSON.stringify(r.data.changes)}, kept_requests = ${JSON.stringify(r.data.keptRequests)},
       check_warnings = ${JSON.stringify(warnings)}, risk_flag = ${r.data.riskFlag.flagged}, risk_reason = ${r.data.riskFlag.reason}
     WHERE id = ${id} AND status = 'draft' RETURNING *`;
   return view({ ...u, recipient_nickname: l.recipient_nickname }, r.attempts);
+}
+
+// 교수님께 보낼 글(P10): 앱에서 보내지 않고 순화본만 돌려준다(복사용). 원문·순화본 모두 저장하지 않는다(편지 행·대화 기록·agent_traces 없음).
+// 팀원만 쓸 수 있고, 같은 순화 규칙과 서버 점검(핵심 표현 빠짐·길이)을 그대로 쓴다. 보낸 사람 본인이 보내는 글이라 익명 점검은 하지 않는다.
+export async function rewriteForProfessor(user: SessionUser, input: { teamId: string; text: string; tone?: Tone }, client?: ChatClient) {
+  await requireTeamMember(user, input.teamId);
+  const r = await soften(input.text, false, false, client, { tone: input.tone, audience: "professor" });
+  const warnings = checkSoftened(input.text, r.data.softened, { anonymous: false, senderNames: [] });
+  return {
+    softened: r.data.softened, changes: r.data.changes, keptRequests: r.data.keptRequests, warnings,
+    risk: { flagged: r.data.riskFlag.flagged, reason: r.data.riskFlag.reason, policy: r.data.riskFlag.flagged ? RISK_POLICY : null },
+    tone: input.tone ?? "soft", attempts: r.attempts.length,
+  };
 }
 
 // 보낸 사람이 초안을 고침: 순화본 직접 고치기, 받는 사람·익명 바꾸기(P5 편지 모드 카드). 보낸 사람만(아니면 404), 초안일 때만.

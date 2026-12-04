@@ -89,7 +89,7 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
   const resources = extractResources(resMsgs.map((m) => ({ id: m.id as string, sentAt: new Date(m.sent_at).toISOString(), sender: (m.sender_name as string) || "회의록·문서", text: m.content as string })));
 
   // 연결 안 된 대화 속 이름(이름만), 되돌릴 수 있는 정리 실행, 다시 정리할 수 있는 업로드, 반영 대기 수(P8: 승인 전 후보는 현황에 넣지 않고 개수만)
-  const [unlinked, runs, ups, [pend], subs] = await Promise.all([
+  const [unlinked, runs, ups, [pend], subs, [acked]] = await Promise.all([
     sql`SELECT DISTINCT m.sender_name AS name FROM chat_messages m WHERE m.team_id = ${teamId} AND NOT m.is_system AND m.sender_name <> ''
           AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.team_id = ${teamId} AND m.sender_name = ANY(tm.aliases)) ORDER BY 1 LIMIT 30`,
     sql`SELECT id, kind, created_at, summary FROM ai_runs WHERE team_id = ${teamId} AND reverted_at IS NULL ORDER BY created_at DESC LIMIT 3`,
@@ -97,8 +97,21 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
           FROM uploads u WHERE u.team_id = ${teamId} AND u.reverted_at IS NULL AND u.reanalysis_of IS NULL ORDER BY u.created_at DESC LIMIT 10`,
     sql`SELECT (SELECT count(*) FROM extractions WHERE team_id = ${teamId} AND status = 'pending' AND kind IN ('task', 'decision', 'undecided', 'issue'))::int
              + (SELECT count(*) FROM proposals p JOIN tasks t ON t.id = p.task_id WHERE p.team_id = ${teamId} AND p.status = 'pending' AND t.reverted_at IS NULL)::int AS n`,
-    sql`SELECT task_id, submitted_at, late_minutes FROM task_submissions WHERE team_id = ${teamId} ORDER BY submitted_at DESC`,
+    sql`SELECT s.task_id, s.submitted_by, s.submitted_at, s.late_minutes FROM task_submissions s JOIN tasks t ON t.id = s.task_id
+        WHERE s.team_id = ${teamId} AND t.reverted_at IS NULL ORDER BY s.submitted_at DESC`,
+    // 결정 확인 수는 본인 것만(P4 원칙: 누가 눌렀는지는 본인에게만)
+    sql`SELECT count(*)::int AS n FROM decision_acks a JOIN decisions d ON d.id = a.decision_id WHERE a.team_id = ${teamId} AND a.user_id = ${me.id} AND d.reverted_at IS NULL`,
   ]);
+  // 참여 기록(P10, 행동 기준): 팀원마다 결과물을 낸 업무 수(정시·지각). 다시 낸 것은 업무 하나로, 마감 안에 한 번이라도 냈으면 정시
+  const submittedBy = new Map<string, Map<string, boolean>>(); // 낸 사람 → 업무 → 정시 여부
+  for (const r of subs) {
+    if (!r.submitted_by) continue;
+    const m = submittedBy.get(r.submitted_by as string) ?? new Map<string, boolean>();
+    m.set(r.task_id as string, (m.get(r.task_id as string) ?? false) || r.late_minutes === 0);
+    submittedBy.set(r.submitted_by as string, m);
+  }
+  const participation: Record<string, { onTime: number; late: number }> = {};
+  for (const [uid, m] of submittedBy) participation[uid] = { onTime: [...m.values()].filter(Boolean).length, late: [...m.values()].filter((x) => !x).length };
   // 결과물 제출 상태(P9): 진행 상태와 따로. 이력은 역 상세에서 따로 불러온다
   const subsBy = new Map<string, SubmissionRow[]>();
   for (const r of subs) subsBy.set(r.task_id as string, [...(subsBy.get(r.task_id as string) ?? []), { submittedAt: new Date(r.submitted_at as string).toISOString(), lateMinutes: r.late_minutes as number }]);
@@ -159,6 +172,8 @@ export async function loadBoard(teamId: string, me: { id: string; role: "leader"
     unlinkedNames: unlinked.map((r) => r.name as string),
     runs: runs.map((r) => ({ id: r.id as string, kind: r.kind as "regroup" | "reanalyze", createdAt: new Date(r.created_at as string).toISOString(), summary: (r.summary as Record<string, number>) ?? {} })),
     pending: (pend?.n as number) ?? 0,
+    participation,
+    myAcks: (acked?.n as number) ?? 0,
     uploads: ups.filter((u) => (u.messages as number) > 0).map((u) => ({ id: u.id as string, createdAt: new Date(u.created_at as string).toISOString(), format: u.format as string, messages: u.messages as number })),
   };
 }

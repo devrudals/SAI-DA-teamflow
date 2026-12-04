@@ -1,5 +1,5 @@
 // B안 통합 P9 결과물 제출 통합 점검(AI 호출 없음): 정시·지각 제출(지각 분), 재제출 이력, 권한(담당자·팀장만 제출, 팀원은 조회만, 외부인 403, 다른 팀 업무 404),
-// 링크 형식 400, 제출 뒤에도 진행 상태 그대로, "끝남으로 바꿀까요?" 한 번만, 팀 현황 제출 상태 4가지, 마감 리마인드 건너뛰기, 에이전트 getSubmissionStatus, 수행 조건 고치기.
+// 링크 형식 400, 제출 뒤에도 진행 상태 그대로, 참여 기록(P10), "끝남으로 바꿀까요?" 한 번만, 팀 현황 제출 상태 4가지, 마감 리마인드 건너뛰기, 에이전트 getSubmissionStatus, 수행 조건 고치기.
 // 사용법: npm run dev 를 켠 뒤 `npm run check:submissions`. 테스트 사용자·팀은 끝나면 ID로 지운다.
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
@@ -117,6 +117,17 @@ try {
   const [{ lg }] = await sql`SELECT count(*)::int AS lg FROM change_log WHERE entity_id = ${fresh} AND actor_user_id = ${M} AND after ? 'requirements'`;
   check("팀원이 수행 조건 고치기 → 저장·바뀐 기록", rq.http === 200 && rr.requirements === "표 2개 이상, A4 2쪽" && lg === 1, rq.body.message);
   check("수행 조건 2,000자 넘음 → 400", (await api("PATCH", `/api/teams/${T}/items`, M, { entity: "task", id: fresh, set: { requirements: "가".repeat(2001) } })).http === 400);
+
+  // 10) 참여 기록(P10): 행동만 — 결과물을 낸 업무(정시·지각, 다시 낸 것은 하나로), 결정 확인은 본인 것만
+  const [od] = await sql`INSERT INTO decisions (team_id, content, kind, origin) VALUES (${T}, '예전 결정', 'decided', 'human') RETURNING id`;
+  const [nd2] = await sql`INSERT INTO decisions (team_id, content, kind, origin, supersedes_id) VALUES (${T}, '바뀐 결정', 'decided', 'human', ${od.id}) RETURNING id`;
+  await api("POST", `/api/decisions/${nd2.id}/ack`, A);
+  const bA = (await api("GET", `/api/teams/${T}/board`, A)).body.data as { participation: Record<string, { onTime: number; late: number }>; myAcks: number };
+  const bM = (await api("GET", `/api/teams/${T}/board`, M)).body.data as { participation: Record<string, { onTime: number; late: number }>; myAcks: number };
+  check("참여 기록: 담당자 정시 2·지각 1(다시 낸 것은 하나로), 팀장 정시 1", JSON.stringify(bA.participation[A]) === JSON.stringify({ onTime: 2, late: 1 }) && JSON.stringify(bA.participation[L]) === JSON.stringify({ onTime: 1, late: 0 }), JSON.stringify(bA.participation));
+  check("참여 기록은 팀원 모두가 같게 봄, 결정 확인 수는 본인 것만(A 1, M 0)", JSON.stringify(bM.participation) === JSON.stringify(bA.participation) && bA.myAcks === 1 && bM.myAcks === 0);
+  const raw = JSON.stringify(bM);
+  check("팀 현황 응답에 대화 수·발언량·점수·순위 칸 없음", !/"(messageCount|messages_count|chatCount|speech|score|rank)"/i.test(raw) && !JSON.stringify(bM.participation).includes("ack"));
 } catch (e) {
   check("예상하지 못한 오류", false, (e as Error).message);
 } finally {

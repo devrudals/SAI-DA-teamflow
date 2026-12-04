@@ -4043,7 +4043,7 @@ html.sheet-open body {
     background: var(--glass-solid);
     padding: 10px 12px;
   }
-  .shell[data-skin="v2"] .chat-form .letter-bar > p.small {
+  .shell[data-skin="v2"] .chat-form .letter-bar > p.small:not(.letter-ai-note):not(.letter-prof-note) {
     display: none;
   }
   .shell[data-skin="v2"]:has(.chat-form.is-letter) {
@@ -4602,4 +4602,9 @@ html.sheet-open body {
 
 .sub-url {
   overflow-wrap: anywhere;
+}
+
+/* 편지 옵션(P10): 첫 순화 전 AI 전달 안내 */
+.letter-ai-note {
+  color: var(--text-muted);
 }

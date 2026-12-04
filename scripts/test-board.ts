@@ -142,9 +142,25 @@ t("이니셜: 세 글자 한글 이름은 이름 첫 글자", () => {
 t("사람별 보기: 맡은 일·상태 개수만(대화량·접속 정보 없음), 팀 참여 순서, 담당 없음은 따로", () => {
   const rows = peopleView(DEMO_BOARD);
   assert.deepEqual(rows.map((r) => r.name), ["김하늘", "박서준", "이도윤", "최유나", "정민재", "담당 확인 필요"]);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ["counts", "isMe", "name", "tasks", "userId"]);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ["counts", "isMe", "name", "record", "tasks", "userId"]);
   assert.deepEqual(rows[0].counts, { planned: 1, in_progress: 1, done: 0, needs_check: 0 });
   assert.equal(rows.at(-1)!.tasks[0].title, "중간 보고서 참고문헌 정리");
+});
+t("참여 기록(P10): 행동만(담당·끝남·제출 정시/지각), 결정 확인은 내 줄에만, 대화량·점수 칸 없음, 기록 없으면 '적음'", () => {
+  const me = DEMO_BOARD.members.find((m) => m.isMe)!;
+  const other = DEMO_BOARD.members.find((m) => !m.isMe && !DEMO_BOARD.tasks.some((t) => t.assignee?.userId === m.userId))
+    ?? DEMO_BOARD.members.find((m) => !m.isMe)!;
+  const b = { ...DEMO_BOARD, participation: { [me.userId]: { onTime: 2, late: 1 } }, myAcks: 3 };
+  const rows = peopleView(b);
+  const mine = rows.find((r) => r.isMe)!.record!;
+  assert.deepEqual(Object.keys(mine).sort(), ["acks", "done", "few", "late", "onTime", "tasks"]);
+  assert.equal(mine.onTime, 2);
+  assert.equal(mine.late, 1);
+  assert.equal(mine.acks, 3);
+  assert.equal(mine.tasks, DEMO_BOARD.tasks.filter((t) => t.assignee?.userId === me.userId).length);
+  assert.ok(rows.filter((r) => !r.isMe && r.record).every((r) => r.record!.acks === null), "다른 팀원 줄에는 결정 확인 수 없음");
+  const blank = peopleView({ members: [{ ...other, isMe: false }], tasks: [], participation: {}, myAcks: 5 });
+  assert.equal(blank[0].record!.few, true);
 });
 t("회의 안건: 쟁점·확인 필요·3일 안 마감만, 없는 항목은 만들지 않음", () => {
   const a = meetingAgenda(DEMO_BOARD, DEMO_TODAY);

@@ -107,16 +107,21 @@ export function initial(name: string | null | undefined): string {
 }
 
 // ── 사람별 보기(§6.5): 맡은 일과 상태만. 대화량·접속 기록·점수·순위 없음(팀 참여 순서 그대로) ──
-export type PersonRow = { userId: string | null; name: string; isMe: boolean; counts: Record<TaskStatus, number>; tasks: BoardTask[]; unlinked?: boolean };
+// 참여 기록(P10): 행동만 센다 — 맡은 업무(끝남 포함), 결과물을 낸 업무(정시·지각), 결정 확인(본인 줄에만). 기록이 하나도 없으면 few
+export type PersonRecord = { tasks: number; done: number; onTime: number; late: number; acks: number | null; few: boolean };
+export type PersonRow = { userId: string | null; name: string; isMe: boolean; counts: Record<TaskStatus, number>; tasks: BoardTask[]; unlinked?: boolean; record?: PersonRecord };
 const STATUS_ORDER: TaskStatus[] = ["needs_check", "in_progress", "planned", "done"];
-export function peopleView(board: Pick<Board, "members" | "tasks">): PersonRow[] {
+export function peopleView(board: Pick<Board, "members" | "tasks" | "participation" | "myAcks">): PersonRow[] {
   const empty = (): Record<TaskStatus, number> => ({ planned: 0, in_progress: 0, done: 0, needs_check: 0 });
   const sortTasks = (ts: BoardTask[]) => [...ts].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || (a.due ?? "9999").localeCompare(b.due ?? "9999"));
   const rows: PersonRow[] = board.members.map((m) => {
     const tasks = board.tasks.filter((t) => t.assignee?.userId === m.userId);
     const counts = empty();
     for (const t of tasks) counts[t.status]++;
-    return { userId: m.userId, name: m.name ?? "닉네임 없음", isMe: m.isMe, counts, tasks: sortTasks(tasks) };
+    const sub = board.participation?.[m.userId] ?? { onTime: 0, late: 0 };
+    const acks = m.isMe ? (board.myAcks ?? 0) : null;
+    const record: PersonRecord = { tasks: tasks.length, done: counts.done, onTime: sub.onTime, late: sub.late, acks, few: tasks.length + sub.onTime + sub.late + (acks ?? 0) === 0 };
+    return { userId: m.userId, name: m.name ?? "닉네임 없음", isMe: m.isMe, counts, tasks: sortTasks(tasks), record };
   });
   const noOwner = board.tasks.filter((t) => !t.assignee || !board.members.some((m) => m.userId === t.assignee!.userId));
   // 대화에 담당으로 나왔지만 팀원과 연결 안 된 이름은 그 이름으로 따로(연결하면 그 팀원 줄로 옮겨짐)
