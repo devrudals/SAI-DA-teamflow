@@ -112,15 +112,17 @@ function keep(key: string, items: Item[]) {
 type BriefData = { firstVisit: boolean; lastSeenAt: string | null; changed: number; myDueToday: number };
 
 // 글자가 하나씩 나타나는 말풍선(사이다 입 움직임과 같은 55ms). 스크린리더에는 전체 글을 한 번에 준다.
+// /demo 발표 모드(?present=1)에서는 한 글자씩 치지 않고 바로 보여 준다(P12).
 function TypedText({ text }: { text: string }) {
   const [n, setN] = useState(0);
+  const instant = !!useDemoScene()?.present;
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 글이 바뀌면 처음부터 다시 씀
     setN(0);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "reduce") { setN(text.length); return; }
+    if (instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "reduce") { setN(text.length); return; }
     const id = window.setInterval(() => setN((v) => (v >= text.length ? v : v + 1)), 55);
     return () => window.clearInterval(id);
-  }, [text]);
+  }, [text, instant]);
   return (
     <>
       <span className="sr-only">{text}</span>
@@ -593,7 +595,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
           );
         })()}
         {scene?.scene === 4 && (
-          <li className="chat-card">
+          <li className="chat-card" data-demo-focus="submit">
             <span className="sr-only">사이다:</span>
             <span className="chat-card-icon" aria-hidden="true"><FileCheck2 /></span>
             <div className="chat-card-body">
@@ -627,6 +629,21 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
             </div>
           </li>
         )}
+        {scene?.scene === 4 && (() => {
+          // 장면 4 끝(P12): 사이다에게 묻고 저장해 둔 예시 데이터로 답한다(AI를 부르지 않음). 답은 지금 예시 팀 현황에서 계산
+          const left = scene.board.tasks.filter((t) => t.assignee?.userId === myId && t.status !== "done" && (t.submission?.state === "not_submitted" || t.submission?.state === "overdue"));
+          return (
+            <>
+              <li className="chat-msg chat-user"><span className="sr-only">나:</span><p>내가 제출 안 한 결과물은?</p></li>
+              <li className="chat-msg chat-saida" data-demo-focus="ask">
+                <span className="sr-only">사이다:</span>
+                <p>{left.length ? `아직 내지 않은 결과물이 ${left.length}개 있어요.` : "내가 맡은 일 중 아직 내지 않은 결과물은 없어요."}</p>
+                {left.length > 0 && <ul className="chat-rows">{left.map((t) => <li key={t.id}><span className="dday">{t.submission?.state === "overdue" ? "마감 지남" : "미제출"}</span><span>{t.title}</span>{t.due ? <span className="muted small num">{t.due}</span> : null}</li>)}</ul>}
+                <p className="small muted">(예시) 제출 상태는 진행 상태와 따로예요. AI를 부르지 않고 예시 데이터로 답했어요.</p>
+              </li>
+            </>
+          );
+        })()}
         {!demo && questions.map((q) => <QuestionCard key={q.id} q={q} board={board} onAnswered={async (done) => { if (done) cheer("done"); await onBoardChanged(); }} />)}
         {letterItems.map((m) => m.kind === "card" && m.draft ? (
           <LetterCard key={m.id} draft={m.draft} members={board.members} demo={demo} tone={letterTone}
@@ -650,6 +667,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
               <p className="chat-card-line">파일 건네기 → 주제·논의 흐름 정리 → 반영 대기·비교·승인 → 결과물 제출 → 결정 확인 → 편지 전달까지 AI 없이 저장해 둔 결과로 보여 드렸어요.</p>
               <div className="btn-row">
                 <button type="button" className="btn btn-primary btn-sm" onClick={scene.reset}>처음부터 다시</button>
+                <Link className="btn btn-secondary btn-sm" href="/demo/team?view=people">사람별 참여 기록 보기</Link>
                 <Link className="btn btn-ghost btn-sm" href="/tour">둘러보기로</Link>
               </div>
             </div>
@@ -661,7 +679,7 @@ export function Talk({ board, today, myId, nudges, kakaoOff, iConsented, onTeamC
       <form className={`chat-form ${letterOn ? "is-letter" : ""}`} onSubmit={send}>
         {/* 편지 모드 표시·[나가기]는 입력칸 바로 위(휴대폰에서도 입력칸과 함께 떠 있어 늘 보임) */}
         {letterOn && <LetterBar members={board.members} recipient={letterTo} setRecipient={setLetterTo} anonymous={letterAnon} setAnonymous={setLetterAnon}
-          tone={letterTone} setTone={setLetterTone} onExit={exitLetter} compact={letterItems.some((x) => x.kind === "card" || x.kind === "prof")} />}
+          tone={letterTone} setTone={setLetterTone} onExit={exitLetter} compact={letterItems.some((x) => x.kind === "card" || x.kind === "prof")} slim={scene?.scene === 6} />}
         <div className="chat-pill">
           <button type="button" className="pill-icon-btn" aria-label="대화 파일 첨부" onClick={() => (demo ? setGiving(true) : picker.current?.click())}><Paperclip aria-hidden="true" /></button>
           <label className="sr-only" htmlFor="chat-input">{letterOn ? "전하고 싶은 말(편지 원문, 나만 보기)" : "사이다에게 보낼 메시지"}</label>

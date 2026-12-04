@@ -3,6 +3,7 @@
 // 개발·시연용 상태 미리보기 패널. 실제 서비스 화면에는 넣지 않는다.
 import { useState } from "react";
 import { useDemoState, type ScreenState } from "@/lib/demo-state";
+import { useDemoScene } from "@/lib/client/demo-scene";
 
 const SCREENS: { value: ScreenState; label: string }[] = [
   { value: "normal", label: "정상" },
@@ -14,6 +15,7 @@ const SCREENS: { value: ScreenState; label: string }[] = [
 export function StatePanel() {
   const [open, setOpen] = useState(false);
   const demo = useDemoState();
+  if (useDemoScene()?.present) return null; // 발표 모드(?present=1)에서는 숨김(P12)
 
   return (
     <div className="state-panel">

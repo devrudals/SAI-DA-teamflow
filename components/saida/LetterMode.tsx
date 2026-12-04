@@ -22,9 +22,10 @@ export type Recipient = { type: "member"; memberId: string } | { type: "team" } 
 export type ProfessorDraft = { original: string; softened: string; changes: LetterDraft["changes"]; keptRequests: string[]; warnings: string[]; risk: LetterDraft["risk"]; tone: Tone };
 
 // 모드 표시 줄: 받는 사람·익명을 먼저 고른다(받는 사람을 고르기 전에는 털어놓기를 보내지 않음)
-export function LetterBar({ members, recipient, setRecipient, anonymous, setAnonymous, tone, setTone, onExit, compact = false }: {
+export function LetterBar({ members, recipient, setRecipient, anonymous, setAnonymous, tone, setTone, onExit, compact = false, slim = false }: {
   members: BoardMember[]; recipient: Recipient; setRecipient: (r: Recipient) => void; anonymous: boolean; setAnonymous: (v: boolean) => void;
   tone: Tone; setTone: (t: Tone) => void; onExit: () => void;
+  slim?: boolean; // /demo 장면 6(P12): 카드가 나온 뒤에도 받는 사람(교수님께 보낼 글 포함)·말투만 한 줄로 보여 줌
   compact?: boolean; // 순화안 카드가 나온 뒤에는 받는 사람·익명을 카드에서 바꾸므로 줄만 남긴다
 }) {
   const others = members.filter((m) => !m.isMe);
@@ -36,6 +37,16 @@ export function LetterBar({ members, recipient, setRecipient, anonymous, setAnon
         <button type="button" className="chip chip-sm" onClick={onExit}><LogOut aria-hidden="true" className="chip-icon" />나가기</button>
       </div>
       <p className="small">털어놓은 원문은 나만 볼 수 있고 대화 기록에 남지 않아요. 내가 [보내기]를 누르기 전에는 아무에게도 가지 않아요.</p>
+      {compact && slim && (
+        <div className="chip-group letter-slim" role="group" aria-label="받는 사람과 말투">
+          <span className="small muted">받는 사람</span>
+          {others.map((m) => <span key={m.userId} className={`chip chip-sm ${on({ type: "member", memberId: m.userId }) ? "is-on" : ""}`}>{m.name ?? "닉네임 없음"}</span>)}
+          <span className="chip chip-sm">팀 전체</span>
+          <span className={`chip chip-sm ${on({ type: "professor" }) ? "is-on" : ""}`}>교수님께 보낼 글</span>
+          <span className="small muted">말투</span>
+          {(Object.keys(TONE_LABEL) as Tone[]).map((t) => <button key={t} type="button" className={`chip chip-sm ${tone === t ? "is-on" : ""}`} aria-pressed={tone === t} onClick={() => setTone(t)}>{TONE_LABEL[t]}</button>)}
+        </div>
+      )}
       {!compact && <>
       <div className="chip-group" role="group" aria-label="받는 사람">
         <span className="small muted">받는 사람</span>

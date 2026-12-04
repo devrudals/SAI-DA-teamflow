@@ -32,6 +32,11 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
   const { base, demo } = useSource();
   const scene = useDemoScene();
   const [view, setView] = useState<View>("metro");
+  // /demo/team?view=people(시연 끝 카드의 [사람별 참여 기록 보기])로 들어오면 사람별 탭을 연다
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 주소의 보기 탭을 처음 한 번 읽음
+    if (demo && new URLSearchParams(window.location.search).get("view") === "people") setView("people");
+  }, [demo]);
   const [selected, setSelected] = useState<string | null>(null);
   const [agenda, setAgenda] = useState(false);
 
@@ -138,7 +143,7 @@ export function TeamPanel({ board, today, figure = true, compact = false, standa
       <h3 className="board-h">이번 주 할 일 <span className="muted small">{todo.length}개</span></h3>
       {todo.length === 0 ? <p className="muted small">이번 주에 마감인 일은 없어요.</p> : (
         <ul className="todo-list">
-          {todo.map((t) => <TodoRow key={t.id} t={t} today={today} fresh={highlight.has(`t:${t.id}`)} onOpen={() => setSelected(`t:${t.id}`)} />)}
+          {todo.map((t) => <TodoRow key={t.id} t={t} today={today} fresh={highlight.has(`t:${t.id}`)} justApproved={!!scene?.justApproved.has(t.id)} onOpen={() => setSelected(`t:${t.id}`)} />)}
         </ul>
       )}
     </div>
@@ -284,12 +289,13 @@ function PeriodBar({ board, today }: { board: Board; today: string }) {
   );
 }
 
-function TodoRow({ t, today, fresh, onOpen }: { t: BoardTask; today: string; fresh: boolean; onOpen: () => void }) {
+function TodoRow({ t, today, fresh, justApproved = false, onOpen }: { t: BoardTask; today: string; fresh: boolean; justApproved?: boolean; onOpen: () => void }) {
   const label = dDayLabel(t.due, today);
   return (
     <li className={`todo-row ${fresh ? "is-new" : ""}`}>
       <span className={`dday ${label === "오늘" || label.startsWith("D+") ? "is-urgent" : ""}`}>{label}</span>
       <button type="button" className="todo-title link-button" onClick={onOpen}>{t.title}</button>
+      {justApproved && <span className="pill-approved">방금 승인</span>}
       <span className="todo-who small">
         {t.status === "needs_check" || !t.assignee ? <Missing kind="check" /> : null}
         {t.assignee ? <span className="initial" title={t.assignee.name} aria-hidden="true">{initial(t.assignee.name)}</span>
