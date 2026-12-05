@@ -4,6 +4,7 @@
 // 설정·팀 관리·로그아웃은 오른쪽 위 프로필 메뉴에 둔다. 업로드는 메뉴에 없고 사이다에게 파일을 건넨다.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { Mail, MessageCircle, UsersRound, type LucideIcon } from "lucide-react";
 import { SourceProvider } from "@/lib/client/source";
@@ -51,7 +52,7 @@ export function AppShell({ children, demo }: { children: React.ReactNode; demo: 
         )}
         <header className="topbar">
           <Link href={`${base}/home`} className="brand" aria-label="사이:다 사이다 화면으로">
-            사이<span className="brand-colon">:</span>다
+            <Image src="/brand/dark.png" width={1405} height={609} alt="" className="brand-logo" priority />
           </Link>
           {tabRoot && <span className="tab-title" aria-hidden="true">{NAV[activeIdx].label}</span>}
           <ProfileMenu demo={demo} base={base} />

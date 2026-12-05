@@ -2,6 +2,7 @@
 
 :root {
   --font-sans: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  --font-display: "Galmuri11", var(--font-sans);
 
   /* 팔레트 원색 */
   --soda-lime: #bdf43b;       /* 강조 배경 전용(글자 X) */
@@ -41,6 +42,23 @@
   --shadow: 0 1px 2px rgb(16 77 57 / 6%), 0 4px 16px rgb(16 77 57 / 6%);
   --nav-h: 64px;
   --banner-h: 34px;
+}
+
+/* Galmuri11 is reserved for display text. Body copy, controls, and work details stay Pretendard. */
+@font-face {
+  font-family: "Galmuri11";
+  src: url("/fonts/Galmuri11.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Galmuri11";
+  src: url("/fonts/Galmuri11-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
 }
 
 * {
@@ -156,10 +174,21 @@ ol {
 }
 
 .brand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
   font-size: 20px;
   font-weight: 800;
   color: var(--deep-green);
   letter-spacing: -0.02em;
+  line-height: 0;
+}
+
+.brand-logo {
+  display: block;
+  width: clamp(88px, 8vw, 96px);
+  height: auto;
+  object-fit: contain;
 }
 
 .brand-colon {
@@ -4128,11 +4157,19 @@ html.sheet-open body {
   color: var(--deep-green);
 }
 
+.tour-brand-logo {
+  display: block;
+  width: min(150px, 40vw);
+  height: auto;
+  object-fit: contain;
+  margin-bottom: 14px;
+}
+
 .tour-title {
   font-size: clamp(26px, 4vw, 40px);
   line-height: 1.25;
   letter-spacing: -0.03em;
-  color: var(--deep-ink);
+  color: #104d39;
 }
 
 .tour-lead {
@@ -4261,6 +4298,25 @@ html.sheet-open body {
   justify-content: center;
 }
 
+/* /tour 제목 다섯 개만 로그인 화면의 제목 글꼴을 사용한다. */
+.tour .tour-display-heading {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+/* 로그인 배경과 같은 민트·아이보리 그라데이션과 은은한 격자 */
+body:has(main.tour) {
+  background-color: #f5f5e9;
+  background-image:
+    linear-gradient(rgb(16 77 57 / 3.5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(16 77 57 / 3.5%) 1px, transparent 1px),
+    radial-gradient(ellipse at 48% 16%, rgb(189 244 59 / 12%), transparent 42%),
+    linear-gradient(145deg, #f5f5e9 0%, #eff6e8 58%, #e8f3e4 100%);
+  background-size: 24px 24px, 24px 24px, auto, auto;
+  background-repeat: repeat, repeat, no-repeat, no-repeat;
+  background-attachment: fixed;
+}
+
 @media (max-width: 600px) {
   .tour { padding-top: 20px; }
   .tour-hero { padding: 22px 18px; }
@@ -4327,6 +4383,19 @@ html.sheet-open body {
   font-weight: 800;
   line-height: 1.2;
   color: var(--deep-green);
+}
+
+.panel .tile-value {
+  font-family: var(--font-sans);
+  color: #20634d;
+}
+
+.panel .tile-value.num {
+  font-weight: 750;
+}
+
+.panel .tile-value.num:not(.tile-small) {
+  font-size: 20px;
 }
 
 .tile.is-warn .tile-value {
@@ -4808,4 +4877,578 @@ html.sheet-open body {
 @media (prefers-reduced-motion: reduce) {
   .demo-cursor { transition: none; }
   .demo-cursor-ripple.is-on { animation: none; }
+}
+
+/* Login-only reconstruction: A's retro left panel with B's original card. */
+.login-retro {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.13fr) minmax(420px, 0.87fr);
+  grid-template-rows: minmax(100dvh, max-content);
+  align-items: stretch;
+  justify-content: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+  background:
+    radial-gradient(ellipse at 48% 16%, rgb(189 244 59 / 12%), transparent 42%),
+    linear-gradient(145deg, #f5f5e9 0%, #eff6e8 58%, #e8f3e4 100%);
+}
+
+.login-retro::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  background-image:
+    linear-gradient(rgb(16 77 57 / 3.5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(16 77 57 / 3.5%) 1px, transparent 1px);
+  background-size: 24px 24px;
+  pointer-events: none;
+}
+
+.login-retro .login-showcase {
+  position: relative;
+  isolation: isolate;
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  padding: clamp(52px, 7.5vw, 104px) clamp(26px, 6vw, 86px) 0;
+  background: transparent;
+}
+
+.login-retro .login-showcase::after {
+  position: absolute;
+  z-index: -1;
+  top: 16%;
+  right: 8%;
+  width: 6px;
+  height: 6px;
+  content: "";
+  background: #a9c9a0;
+  box-shadow: 10px 0 #c6dbbd, 0 10px #c6dbbd, 20px 10px #d6e5ce;
+  pointer-events: none;
+}
+
+.login-retro .login-brand-header {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+
+.login-retro .login-showcase-logo {
+  display: block;
+  width: clamp(165px, 18vw, 212px);
+  max-width: 56%;
+  height: auto;
+  object-fit: contain;
+}
+
+.login-retro .login-brand-content {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: min(100%, 690px);
+  margin: auto 0;
+  gap: clamp(14px, 2.1vw, 24px);
+}
+
+.login-retro .login-promise {
+  position: relative;
+  z-index: 2;
+}
+
+.login-retro .login-hero-slogan {
+  max-width: 620px;
+  margin: 0;
+  color: #123f30;
+  font-family: var(--font-display);
+  font-size: clamp(32px, 3.55vw, 47px);
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+.login-retro .login-hero-desc {
+  max-width: 580px;
+  margin: 12px 0 0;
+  color: #5a6e60;
+  font-family: var(--font-sans);
+  font-size: clamp(14px, 1.05vw, 15px);
+  line-height: 1.75;
+}
+
+.login-retro .login-stage {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: clamp(190px, 22vw, 248px);
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(6px, 1vw, 12px);
+  isolation: isolate;
+}
+
+.login-retro .login-stage > .saida {
+  z-index: 1;
+  align-self: end;
+  width: clamp(148px, 20vw, 226px);
+  height: auto;
+  margin: 0 0 12px clamp(0px, 1.8vw, 22px);
+  filter: drop-shadow(0 12px 13px rgb(52 88 53 / 12%));
+}
+
+.login-retro .login-stage .login-pixel-ground {
+  position: absolute;
+  z-index: -1;
+  right: auto;
+  bottom: 0;
+  left: calc(-1 * clamp(26px, 6vw, 86px));
+  width: 100vw;
+  height: 70px;
+  overflow: hidden;
+  background: linear-gradient(0deg, rgb(192 218 181 / 34%), transparent);
+  pointer-events: none;
+}
+
+.login-retro .login-pixel-ground::before {
+  position: absolute;
+  inset: auto 0 0;
+  height: 36px;
+  content: "";
+  opacity: 0.6;
+  background: #c7ddbd;
+  clip-path: polygon(0 54%, 9% 54%, 9% 28%, 18% 28%, 18% 53%, 34% 53%, 34% 76%, 48% 76%, 48% 42%, 62% 42%, 62% 18%, 73% 18%, 73% 42%, 88% 42%, 88% 61%, 100% 61%, 100% 100%, 0 100%);
+}
+
+.login-retro .login-pixel-spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  background: #93b98b;
+  box-shadow: 7px 0 #c2d9b9, 0 7px #c2d9b9;
+}
+
+.login-retro .login-pixel-spark-one { top: 24px; right: 14%; }
+.login-retro .login-pixel-spark-two { top: 64px; left: 38%; scale: 0.72; }
+
+.login-retro .login-keyword-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.login-retro .login-keyword-tags li {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid rgb(92 129 92 / 25%);
+  border-radius: 999px;
+  background: rgb(255 254 249 / 78%);
+  color: #4c6853;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.login-retro .login-keyword-tags li span {
+  width: 5px;
+  height: 5px;
+  flex: none;
+  background: #78a64c;
+}
+
+.login-retro .login-dialogue {
+  position: relative;
+  z-index: 1;
+  align-self: center;
+  width: min(100%, 310px);
+  margin: 0 0 35px;
+  padding: 14px 17px;
+  border: 2px solid #294f3b;
+  border-radius: 7px;
+  background: #fffef9;
+  box-shadow: 4px 4px 0 rgb(48 90 60 / 19%);
+  color: var(--deep-ink);
+  transform: translateX(-clamp(4px, 0.55vw, 8px));
+}
+
+.login-retro .login-dialogue::before {
+  position: absolute;
+  top: 21px;
+  left: -8px;
+  width: 12px;
+  height: 12px;
+  content: "";
+  transform: rotate(45deg);
+  border-bottom: 2px solid #294f3b;
+  border-left: 2px solid #294f3b;
+  background: #fffef9;
+}
+
+.login-retro .login-dialogue p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  word-break: keep-all;
+}
+
+.login-retro .login-start-panel {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: clamp(20px, 3vh, 34px) clamp(14px, 1.2vw, 22px);
+  background: transparent;
+}
+
+/* Keep B's Git baseline glass card and spacing; shared button styles remain untouched. */
+.login-retro .login-card {
+  width: 100%;
+  max-width: 540px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: clamp(32px, 2.5vw, 38px) clamp(28px, 2.4vw, 36px);
+  border: 1px solid rgb(41 79 59 / 14%);
+  border-radius: var(--r-panel);
+  background: rgb(252 255 249 / 94%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+}
+
+.login-retro .login-card > h1 {
+  line-height: 0;
+}
+
+.login-retro .login-banner {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+
+.login-retro .login-eyebrow {
+  color: var(--deep-green);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.login-retro .login-card .login-slogan {
+  color: var(--deep-ink);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.login-retro .login-hello {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--deep-green);
+  font-weight: 700;
+}
+
+.login-retro .login-hello > .saida {
+  opacity: 0.48;
+}
+
+.login-retro .login-desc {
+  margin-bottom: 8px;
+  color: var(--text-muted);
+  font-size: 14.5px;
+}
+
+.login-retro .login-support {
+  width: 100%;
+  max-width: none;
+  margin: 0 0 2px;
+  overflow: hidden;
+  border: 1px solid rgb(41 79 59 / 20%);
+  border-radius: 10px;
+  background: rgb(240 251 232 / 76%);
+  color: var(--deep-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 72%);
+}
+
+.login-retro .intro-body {
+  gap: 8px;
+  padding: 18px 20px 19px;
+}
+
+.login-retro .intro-title {
+  color: var(--deep-green);
+  font-family: var(--font-display);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.login-retro .intro-name,
+.login-retro .intro-points {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.login-retro .intro-points {
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.login-retro .login-card > .btn {
+  min-height: 52px;
+}
+
+.login-retro .intro-points li {
+  padding-left: 13px;
+}
+
+.login-retro .intro-points li::before {
+  top: 0.68em;
+  left: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 0;
+  background: #78a64c;
+}
+
+@media (max-width: 900px) {
+  .login-retro {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    overflow: visible;
+  }
+
+  .login-retro .login-showcase {
+    grid-column: 1;
+    grid-row: 1;
+    min-height: 0;
+    padding: 24px clamp(22px, 6vw, 48px) 12px;
+  }
+
+  .login-retro .login-showcase-logo {
+    width: clamp(138px, 21vw, 190px);
+  }
+
+  .login-retro .login-brand-content {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: 100%;
+    margin: 14px auto 0;
+    gap: 8px;
+  }
+
+  .login-retro .login-hero-slogan {
+    font-size: clamp(29px, 6vw, 42px);
+  }
+
+  .login-retro .login-stage {
+    position: relative;
+    z-index: auto;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: clamp(4px, 1vw, 8px);
+    min-height: 205px;
+    margin-top: 3px;
+  }
+
+  .login-retro .login-dialogue {
+    transform: none;
+  }
+
+  .login-retro .login-stage .login-pixel-ground {
+    left: calc(-1 * clamp(22px, 6vw, 48px));
+  }
+
+  .login-retro .login-keyword-tags {
+    padding: 0;
+  }
+
+  .login-retro .login-stage > .saida {
+    width: clamp(140px, 34vw, 190px);
+  }
+
+  .login-retro .login-hero-desc {
+    max-width: 100%;
+    margin-top: 16px;
+    font-size: 14px;
+  }
+
+  .login-retro .login-start-panel {
+    grid-column: 1;
+    grid-row: 2;
+    min-height: auto;
+    padding: 18px clamp(18px, 5vw, 36px) 22px;
+  }
+
+  .login-retro .login-card {
+    width: min(100%, 448px);
+    gap: 12px;
+    padding: clamp(22px, 5vw, 30px) clamp(20px, 5vw, 28px);
+  }
+
+  .login-retro .login-card > .btn {
+    min-height: 48px;
+  }
+
+  .login-retro .intro-name,
+  .login-retro .intro-points {
+    font-size: 13px;
+  }
+
+  .login-retro .login-support {
+    width: 100%;
+    margin-bottom: 2px;
+  }
+}
+
+@media (max-width: 430px) {
+  .login-retro .login-showcase {
+    padding: 18px 18px 10px;
+  }
+
+  .login-retro .login-brand-content {
+    margin-top: 8px;
+    gap: 4px;
+  }
+
+  .login-retro .login-showcase-logo {
+    width: clamp(138px, 38vw, 154px);
+  }
+
+  .login-retro .login-hero-slogan {
+    font-size: 25px;
+    line-height: 1.35;
+  }
+
+  .login-retro .login-stage {
+    min-height: 155px;
+    grid-template-columns: minmax(92px, 0.8fr) minmax(0, 1.2fr);
+    gap: 8px;
+    margin-top: 0;
+  }
+
+  .login-retro .login-stage .login-pixel-ground {
+    left: -18px;
+  }
+
+  .login-retro .login-stage > .saida {
+    width: clamp(108px, 33vw, 132px);
+    margin: 0 0 7px;
+  }
+
+  .login-retro .login-dialogue {
+    margin-bottom: 18px;
+    padding: 10px 12px;
+    transform: translateX(-8px);
+  }
+
+  .login-retro .login-dialogue::before {
+    top: 16px;
+  }
+
+  .login-retro .login-dialogue p {
+    font-size: 12px;
+  }
+
+  .login-retro .login-dialogue {
+    transform: none;
+  }
+
+  .login-retro .login-support {
+    width: calc(100% - 36px);
+  }
+
+  .login-retro .intro-body {
+    padding: 12px 14px;
+  }
+
+  .login-retro .intro-name,
+  .login-retro .intro-points {
+    font-size: 12.5px;
+  }
+}
+
+@media (min-width: 901px) {
+  .login-retro .login-showcase {
+    transform: translateY(clamp(30px, 2.8vw, 45px));
+  }
+}
+
+@media (min-width: 1200px) {
+  .login-retro .login-card {
+    transform: translateX(calc(-1 * clamp(50px, 4.2vw, 80px)));
+  }
+}
+
+@media (max-height: 780px) and (min-width: 901px) {
+  .login-retro .login-showcase {
+    transform: none;
+  }
+}
+
+/* 실제 스크롤 영역의 바닥에만 로그인과 같은 24px·1px·3.5% 격자를 표시한다.
+   배경색 shorthand와 투명도 설정 뒤에 두어 격자 이미지만 덮어쓰이지 않게 한다. */
+@media (min-width: 1080px) {
+  .shell[data-skin="v2"] .content,
+  .shell[data-skin="v2"] .content:not(:has(.saida-layout)) {
+    background-image:
+      repeating-linear-gradient(to bottom, rgb(16 77 57 / 3.5%) 0 1px, transparent 1px 24px),
+      repeating-linear-gradient(to right, rgb(16 77 57 / 3.5%) 0 1px, transparent 1px 24px),
+      radial-gradient(ellipse at 48% 100%, rgb(189 244 59 / 12%), transparent 72%),
+      linear-gradient(to top, rgb(232 243 228 / 52%) 0%, rgb(239 246 232 / 28%) 52%, transparent 100%);
+    background-size:
+      100% clamp(100px, 16vh, 160px),
+      100% clamp(100px, 16vh, 160px),
+      100% clamp(100px, 16vh, 160px),
+      100% clamp(100px, 16vh, 160px);
+    background-position: left bottom, left bottom, center bottom, center bottom;
+    background-repeat: no-repeat;
+  }
+}
+
+/* 휴대폰은 문서가 .shell 아래 여백까지 스크롤되므로 실제 문서 끝에 그린다. */
+@media (max-width: 1079px) {
+  .shell[data-skin="v2"] {
+    background-image:
+      repeating-linear-gradient(to bottom, rgb(16 77 57 / 3.5%) 0 1px, transparent 1px 24px),
+      repeating-linear-gradient(to right, rgb(16 77 57 / 3.5%) 0 1px, transparent 1px 24px),
+      radial-gradient(ellipse at 48% 100%, rgb(189 244 59 / 12%), transparent 72%),
+      linear-gradient(to top, rgb(232 243 228 / 52%) 0%, rgb(239 246 232 / 28%) 52%, transparent 100%);
+    background-size:
+      100% clamp(100px, 16vh, 160px),
+      100% clamp(100px, 16vh, 160px),
+      100% clamp(100px, 16vh, 160px),
+      100% clamp(100px, 16vh, 160px);
+    background-position: left bottom, left bottom, center bottom, center bottom;
+    background-repeat: no-repeat;
+  }
+
+  .shell[data-skin="v2"] .content {
+    background-image: none;
+  }
 }
