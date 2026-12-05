@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { CARDS, FUTURE, PROBLEMS } from "@/lib/tour";
 
@@ -10,8 +11,8 @@ export default function TourPage() {
   return (
     <main className="tour" id="main">
       <header className="tour-hero">
-        <p className="tour-brand">사이<span className="brand-colon">:</span>다</p>
-        <h1 className="tour-title">흩어진 대화는 잇고, 못다 한 말은 전하다</h1>
+        <Image src="/brand/dark.png" width={1405} height={609} alt="사이:다" className="tour-brand-logo" priority />
+        <h1 className="tour-title tour-display-heading">흩어진 대화는 잇고, 못다 한 말은 전하다</h1>
         <p className="tour-lead">대학생 팀플에서 직접 말하기 어려운 이야기는 AI &lsquo;사이다&rsquo;가 다듬어 대신 전하고, 단톡방에 흩어진 대화는 정리해 중요한 일을 놓치지 않게 도와요.</p>
         <div className="btn-row">
           <a className="btn btn-primary" href="/demo/home?scene=0">시연 처음부터 보기</a>
@@ -21,7 +22,7 @@ export default function TourPage() {
       </header>
 
       <section className="tour-section" aria-labelledby="tour-problems">
-        <h2 id="tour-problems" className="tour-h">팀플에서 자주 생기는 문제</h2>
+        <h2 id="tour-problems" className="tour-h tour-display-heading">팀플에서 자주 생기는 문제</h2>
         <ol className="tour-problems">
           {PROBLEMS.map((p, i) => (
             <li key={p.title} className="tour-problem"><span className="tour-num num" aria-hidden="true">{i + 1}</span><div><h3>{p.title}</h3><p>{p.body}</p></div></li>
@@ -30,7 +31,7 @@ export default function TourPage() {
       </section>
 
       <section className="tour-section" aria-labelledby="tour-features">
-        <h2 id="tour-features" className="tour-h">사이:다가 하는 일</h2>
+        <h2 id="tour-features" className="tour-h tour-display-heading">사이:다가 하는 일</h2>
         <ul className="tour-cards">
           {CARDS.map((c) => (
             <li key={c.title} className="tour-card">
@@ -47,14 +48,14 @@ export default function TourPage() {
       </section>
 
       <section className="tour-section" aria-labelledby="tour-future">
-        <h2 id="tour-future" className="tour-h">앞으로</h2>
+        <h2 id="tour-future" className="tour-h tour-display-heading">앞으로</h2>
         <ul className="tour-future">
           {FUTURE.map((f) => <li key={f.title}><span className="tour-pill">앞으로</span><div><h3>{f.title}</h3><p className="small">{f.body}</p></div></li>)}
         </ul>
       </section>
 
       <section className="tour-section" aria-labelledby="tour-files">
-        <h2 id="tour-files" className="tour-h">실제 화면에서 해 보기</h2>
+        <h2 id="tour-files" className="tour-h tour-display-heading">실제 화면에서 해 보기</h2>
         <p>로그인한 뒤 사이다에게 아래 가상 대화 파일을 순서대로 건네면, 주제 노선도·반영 대기 비교·승인·바뀐 결정·민감 정보 가리기·중복 거르기를 실제 정리로 볼 수 있어요(AI를 불러요).</p>
         <ul className="tour-future">
           <li><span className="tour-pill">1</span><div><h3><a className="link" href="/demo/saida-demo-chat-1.csv" download>saida-demo-chat-1.csv</a></h3><p className="small">카톡 Mac CSV, 11/17~11/30 대화 74줄</p></div></li>
